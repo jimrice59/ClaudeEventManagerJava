@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { Navigate, useLocation } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
+import { Navigate, useLocation } from "react-router";
+import { useAuth } from "../context/useAuth";
 
 export function AdminRoute({ children }: { children: ReactNode }) {
   const { isAuthenticated, isAdmin } = useAuth();

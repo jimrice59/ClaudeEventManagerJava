@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
-import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
+import { Link, NavLink, useLocation, useNavigate } from "react-router";
+import { useAuth } from "../context/useAuth";
 import { FoxMascot } from "./FoxMascot";
 import { TicketStack } from "./TicketStack";
 

@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { EventListFilters, EventRequest, EventResponse } from "../types";
+import type { EventListFilters, EventRequest, EventResponse, UpdateEventRequest } from "../types";
 
 export async function getEvents(filters: EventListFilters = {}): Promise<EventResponse[]> {
   const { data } = await apiClient.get<EventResponse[]>("/events", { params: filters });
@@ -16,7 +16,7 @@ export async function createEvent(request: EventRequest): Promise<EventResponse>
   return data;
 }
 
-export async function updateEvent(id: number, request: EventRequest): Promise<EventResponse> {
+export async function updateEvent(id: number, request: UpdateEventRequest): Promise<EventResponse> {
   const { data } = await apiClient.put<EventResponse>(`/events/${id}`, request);
   return data;
 }

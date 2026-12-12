@@ -39,15 +39,23 @@ export interface PerformerDto {
   videoUrls?: string[];
 }
 
-export interface EventRequest {
+/** PUT /api/v1/events/{id}. No ticketsTotal: it's fixed when the event is created. */
+export interface UpdateEventRequest {
   name: string;
   description?: string;
   eventDate: string; // ISO 8601, e.g. 2025-08-15T19:00:00
   ticketPrice: number;
-  ticketsTotal: number; // fixed at creation — ignored on update
   venueId: number;
   performerIds?: number[];
 }
+
+/** POST /api/v1/events. */
+export interface EventRequest extends UpdateEventRequest {
+  ticketsTotal: number; // creates this many AVAILABLE tickets; can't exceed the venue's capacity
+}
+
+/** DELETING while a delete is in progress (its tickets are being archived and removed). */
+export type EventStatus = "AVAILABLE" | "DELETING";
 
 export interface EventResponse {
   id: number;
@@ -56,6 +64,7 @@ export interface EventResponse {
   eventDate: string;
   ticketPrice: number;
   ticketsTotal: number; // fixed capacity; see getNumAvailableTickets for the live available count
+  status: EventStatus;
   venue: VenueDto;
   performers: PerformerDto[];
   createdAt: string;
@@ -137,8 +146,12 @@ export interface PagedResponse<T> {
   last: boolean;
 }
 
+/**
+ * Error body from GlobalExceptionHandler: { status, message } for most errors, or
+ * { status, errors: { field: message }, timestamp } for a request that failed @Valid validation.
+ */
 export interface ApiErrorBody {
+  status?: number;
   message?: string;
   errors?: Record<string, string>;
-  [key: string]: unknown;
 }

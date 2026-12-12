@@ -1,4 +1,5 @@
 import axios from "axios";
+import type { ApiErrorBody } from "../types";
 
 // In dev, Vite proxies /api -> http://localhost:8080 (see vite.config.ts).
 // In prod, set VITE_API_BASE_URL to the deployed backend origin.
@@ -52,8 +53,14 @@ apiClient.interceptors.response.use(undefined, (error) => {
 
 export function extractErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
-    const data = error.response?.data as { message?: string } | undefined;
+    const data = error.response?.data as ApiErrorBody | undefined;
     if (data?.message) return data.message;
+    // A @Valid failure has no message, only per-field errors.
+    if (data?.errors && Object.keys(data.errors).length > 0) {
+      return Object.entries(data.errors)
+        .map(([field, message]) => `${field}: ${message}`)
+        .join("; ");
+    }
     if (error.response?.status === 401) return "Invalid credentials or session expired.";
     if (error.response?.status === 403) return "You don't have permission to do that.";
     if (error.response?.status === 404) return "Not found.";

@@ -1,4 +1,4 @@
-import { Route, Routes } from "react-router-dom";
+import { Route, Routes } from "react-router";
 import { NavBar } from "./components/NavBar";
 import { IdleWarning } from "./components/IdleWarning";
 import { AdminRoute, RequireAuth } from "./components/ProtectedRoute";

@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import * as eventsApi from "../api/events";
 import * as ticketsApi from "../api/tickets";
 import { extractErrorMessage } from "../api/client";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { TicketLabel } from "../components/TicketLabel";
 import { formatTime, ticketLabelText } from "../utils/format";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/useAuth";
 import type { EventResponse, PagedResponse, TicketResponse } from "../types";
 
 const TICKETS_PAGE_SIZE = 10;
@@ -24,24 +24,17 @@ export function EventDetailPage() {
   const [ticketsPage, setTicketsPage] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  /** Why the count/list couldn't be loaded, e.g. the backend's 503 while reservations (Redis) are down. */
+  const [ticketsError, setTicketsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [ticketsLoading, setTicketsLoading] = useState(true);
   const [actionPending, setActionPending] = useState(false);
 
-  async function loadTickets() {
-    setAvailableTickets(await ticketsApi.getAvailableTickets(eventId, ticketsPage, TICKETS_PAGE_SIZE));
-  }
-
-  async function load() {
+  async function loadEvent() {
     setLoading(true);
     setError(null);
     try {
-      const [eventData, availableCount] = await Promise.all([
-        eventsApi.getEvent(eventId),
-        eventsApi.getNumAvailableTickets(eventId),
-      ]);
-      setEvent(eventData);
-      setNumAvailable(availableCount);
-      await loadTickets();
+      setEvent(await eventsApi.getEvent(eventId));
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -49,8 +42,37 @@ export function EventDetailPage() {
     }
   }
 
+  /**
+   * The available count and list both read reservation holds, so they fail together (503) when the
+   * hold store is down while the event itself still loads. Never throws: a failure is shown in the
+   * tickets section only.
+   */
+  async function loadTicketInfo() {
+    setTicketsLoading(true);
+    try {
+      const [count, tickets] = await Promise.all([
+        eventsApi.getNumAvailableTickets(eventId),
+        ticketsApi.getAvailableTickets(eventId, ticketsPage, TICKETS_PAGE_SIZE),
+      ]);
+      setNumAvailable(count);
+      setAvailableTickets(tickets);
+      setTicketsError(null);
+    } catch (err) {
+      setNumAvailable(null);
+      setAvailableTickets(null);
+      setTicketsError(extractErrorMessage(err));
+    } finally {
+      setTicketsLoading(false);
+    }
+  }
+
   useEffect(() => {
-    load();
+    loadEvent();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eventId]);
+
+  useEffect(() => {
+    loadTicketInfo();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [eventId, ticketsPage]);
 
@@ -84,12 +106,7 @@ export function EventDetailPage() {
     } finally {
       // Refresh on failure too: a 400/409 usually means someone else just took the ticket(s),
       // so the list and count on screen are stale either way.
-      try {
-        setNumAvailable(await eventsApi.getNumAvailableTickets(eventId));
-        await loadTickets();
-      } catch {
-        // Keep the reservation's own success/error message; a failed refresh isn't worth replacing it.
-      }
+      await loadTicketInfo();
       setActionPending(false);
     }
   }
@@ -148,7 +165,7 @@ export function EventDetailPage() {
 
       <div className="page-header">
         <h2>Available Tickets</h2>
-        {numAvailable !== 0 &&
+        {!ticketsError && numAvailable !== 0 &&
           (isAuthenticated ? (
             <button onClick={handleReserveAvailable} disabled={actionPending} className="button">
               Reserve available ticket
@@ -159,8 +176,10 @@ export function EventDetailPage() {
             </Link>
           ))}
       </div>
-      {!availableTickets || availableTickets.content.length === 0 ? (
-        <p className="muted">No tickets currently available.</p>
+      {ticketsError ? (
+        <ErrorBanner message={ticketsError} />
+      ) : !availableTickets || availableTickets.content.length === 0 ? (
+        <p className="muted">{ticketsLoading ? "Loading tickets..." : "No tickets currently available."}</p>
       ) : (
         <>
           <ul className="ticket-list">
@@ -182,7 +201,7 @@ export function EventDetailPage() {
           <div className="pagination">
             <button
               onClick={() => setTicketsPage((p) => p - 1)}
-              disabled={ticketsPage === 0 || loading}
+              disabled={ticketsPage === 0 || ticketsLoading}
               className="button small"
             >
               Previous
@@ -192,7 +211,7 @@ export function EventDetailPage() {
             </span>
             <button
               onClick={() => setTicketsPage((p) => p + 1)}
-              disabled={availableTickets.last || loading}
+              disabled={availableTickets.last || ticketsLoading}
               className="button small"
             >
               Next

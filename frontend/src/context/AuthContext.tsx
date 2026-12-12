@@ -1,29 +1,9 @@
-import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useLocation, useNavigate } from "react-router";
 import * as authApi from "../api/auth";
 import { getToken, setToken, setUnauthorizedHandler, TOKEN_KEY } from "../api/client";
 import type { LoginRequest, RegisterRequest, Role } from "../types";
-
-interface AuthUser {
-  username: string;
-  email: string;
-  role: Role;
-}
-
-interface AuthContextValue {
-  user: AuthUser | null;
-  isAuthenticated: boolean;
-  isAdmin: boolean;
-  login: (request: LoginRequest) => Promise<void>;
-  register: (request: RegisterRequest) => Promise<void>;
-  logout: () => void;
-  /** Why the user was signed out automatically (inactivity, expired token), shown on the login page. */
-  signOutReason: string | null;
-  /** Seconds until the inactivity sign-out, while the warning is showing; otherwise null. */
-  idleSecondsLeft: number | null;
-  /** Counts as activity: dismisses the inactivity warning in every window. */
-  stayActive: () => void;
-}
+import { AuthContext, type AuthContextValue, type AuthUser } from "./useAuth";
 
 const USER_KEY = "event-manager.user";
 /** Time of the user's last activity in any window (ms since epoch), shared through localStorage. */
@@ -70,8 +50,6 @@ function lastActivity(): number | null {
   return value > 0 ? value : null;
 }
 
-const AuthContext = createContext<AuthContextValue | undefined>(undefined);
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(loadStoredUser);
   // Bumped when another window switches the signed-in user; keys the subtree below so every page
@@ -79,15 +57,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState(0);
   const [signOutReason, setSignOutReason] = useState<string | null>(() => localStorage.getItem(SIGN_OUT_REASON_KEY));
   const [idleSecondsLeft, setIdleSecondsLeft] = useState<number | null>(null);
-  const userRef = useRef(user);
-  userRef.current = user;
   // Held in refs so the callbacks below keep a stable identity: navigate changes with the route.
   const navigate = useNavigate();
   const location = useLocation();
+  const userRef = useRef(user);
   const navigateRef = useRef(navigate);
-  navigateRef.current = navigate;
   const locationRef = useRef(location);
-  locationRef.current = location;
+  // Synced after each commit rather than during render (which React 19 disallows); a layout effect
+  // runs before any of this provider's effects or event listeners can read them.
+  useLayoutEffect(() => {
+    userRef.current = user;
+    navigateRef.current = navigate;
+    locationRef.current = location;
+  });
 
   /** After an automatic sign-out, go to the login page, coming back here after logging in. */
   const goToLogin = useCallback(() => {
@@ -250,14 +232,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <AuthContext.Provider value={value}>
+    <AuthContext value={value}>
       <Fragment key={session}>{children}</Fragment>
-    </AuthContext.Provider>
+    </AuthContext>
   );
-}
-
-export function useAuth(): AuthContextValue {
-  const context = useContext(AuthContext);
-  if (!context) throw new Error("useAuth must be used within an AuthProvider");
-  return context;
 }

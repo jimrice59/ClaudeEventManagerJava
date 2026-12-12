@@ -1,4 +1,4 @@
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/useAuth";
 
 /**
  * Shown in the last minute before the inactivity sign-out (see AuthContext). Any activity in any

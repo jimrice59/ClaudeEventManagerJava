@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router";
 import * as eventsApi from "../api/events";
 import * as venuesApi from "../api/venues";
 import * as performersApi from "../api/performers";
 import { extractErrorMessage } from "../api/client";
 import { ErrorBanner } from "../components/ErrorBanner";
-import type { EventRequest, PerformerDto, VenueDto } from "../types";
+import type { PerformerDto, UpdateEventRequest, VenueDto } from "../types";
 
 function toDateTimeLocal(iso: string): string {
   // "2025-08-15T19:00:00" -> already compatible with <input type="datetime-local">
@@ -65,19 +65,19 @@ export function EventFormPage() {
     event.preventDefault();
     setError(null);
     setSubmitting(true);
-    const request: EventRequest = {
+    const request: UpdateEventRequest = {
       name,
       description: description || undefined,
       eventDate: eventDate.length === 16 ? `${eventDate}:00` : eventDate,
       ticketPrice: Number(ticketPrice),
-      ticketsTotal: Number(ticketsTotal),
       venueId: Number(venueId),
       performerIds: Array.from(performerIds),
     };
     try {
+      // ticketsTotal only goes with a create; it can't change afterwards.
       const saved = isEdit
         ? await eventsApi.updateEvent(Number(id), request)
-        : await eventsApi.createEvent(request);
+        : await eventsApi.createEvent({ ...request, ticketsTotal: Number(ticketsTotal) });
       navigate(`/events/${saved.id}`, { replace: true });
     } catch (err) {
       setError(extractErrorMessage(err));

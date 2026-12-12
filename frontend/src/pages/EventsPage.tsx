@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import * as eventsApi from "../api/events";
 import * as performersApi from "../api/performers";
 import * as venuesApi from "../api/venues";
 import { extractErrorMessage } from "../api/client";
 import { ErrorBanner } from "../components/ErrorBanner";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/useAuth";
 import type { EventListFilters, EventResponse, PerformerDto, VenueDto } from "../types";
 
 export function EventsPage() {
