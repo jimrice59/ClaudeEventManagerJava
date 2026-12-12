@@ -80,8 +80,9 @@ public class EventController {
     }
 
     @Operation(summary = "List available tickets for an event",
-               description = "Returns a paginated page of tickets with status AVAILABLE for the given event, " +
-                             "ordered by ticket id. Each ticket includes the venue and performers derived from the event.")
+               description = "Returns a paginated page of tickets for the given event that are AVAILABLE in " +
+                             "Postgres and not currently held (reserved) in Redis, ordered by ticket id. Each ticket " +
+                             "includes the venue and performers derived from the event.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Page of available tickets (may be empty)"),
             @ApiResponse(responseCode = "404", description = "Event not found", content = @Content)
@@ -97,16 +98,21 @@ public class EventController {
 
     @Operation(summary = "Reserve the next available ticket for an event",
                security = @SecurityRequirement(name = "bearerAuth"),
-               description = "Requires authentication (any role). Picks the lowest-id AVAILABLE ticket for the " +
-                             "event, stamps it with the caller's user id (from the JWT) and moves it to RESERVED — " +
-                             "the same end state as POST /api/v1/tickets/{id}/reserve, without choosing a ticket. " +
-                             "Concurrent calls reserve different tickets.")
+               description = "Requires authentication (any role). Picks the lowest-id ticket that is AVAILABLE " +
+                             "in Postgres and not already held, and places a Redis hold on it for the caller (from " +
+                             "the JWT) that expires on its own after the configured hold TTL — the same end state " +
+                             "as POST /api/v1/tickets/{id}/reserve, without choosing a ticket. Postgres is not " +
+                             "written; the response shows RESERVED and holdExpiresAt. Concurrent calls reserve " +
+                             "different tickets.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Ticket reserved",
                     content = @Content(schema = @Schema(implementation = TicketResponse.class))),
             @ApiResponse(responseCode = "401", description = "Not authenticated", content = @Content),
             @ApiResponse(responseCode = "404", description = "Event not found", content = @Content),
-            @ApiResponse(responseCode = "409", description = "No AVAILABLE tickets left for this event", content = @Content)
+            @ApiResponse(responseCode = "409", description = "No unheld AVAILABLE tickets left for this event",
+                    content = @Content),
+            @ApiResponse(responseCode = "503", description = "Reservation store (Redis) unavailable",
+                    content = @Content)
     })
     @PostMapping("/{id}/tickets/reserve")
     @PreAuthorize("isAuthenticated()")
@@ -179,13 +185,14 @@ public class EventController {
     }
 
     @Operation(summary = "Get the live count of available tickets for an event",
-               description = "Computes the number of tickets currently in AVAILABLE status by querying Postgres " +
-                             "directly — not a stored counter. Cached in Redis for 5 seconds, so the value may lag " +
+               description = "Computes the number of tickets available to reserve: AVAILABLE in Postgres minus " +
+                             "those currently held in Redis — not a stored counter. Cached in Redis for 5 seconds, " +
+                             "so the value may lag " +
                              "up to 5 seconds behind concurrent reserve/release/purchase/cancel calls. Distinct " +
                              "from ticketsTotal, which is the event's fixed total capacity and never changes after " +
                              "creation.")
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "Number of AVAILABLE tickets"),
+            @ApiResponse(responseCode = "200", description = "Number of unheld AVAILABLE tickets"),
             @ApiResponse(responseCode = "404", description = "Event not found", content = @Content)
     })
     @GetMapping("/{id}/tickets/available/count")
