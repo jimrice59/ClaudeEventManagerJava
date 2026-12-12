@@ -55,9 +55,7 @@ JAVA_HOME=... $MVN spring-boot:run
 JAVA_HOME=... $MVN test
 
 # Run a single test class
-JAVA_HOME=... $MVN test -Dtest=VenueServiceTest
-JAVA_HOME=... $MVN test -Dtest=EventServiceTest
-JAVA_HOME=... $MVN test -Dtest=PerformerServiceTest
+JAVA_HOME=... $MVN test -Dtest=<ClassName>
 
 # Package jar
 JAVA_HOME=... $MVN package -DskipTests
@@ -90,11 +88,8 @@ docker run -p 8080:8080 -p 9091:9091 \
 
 The Dockerfile is a two-stage build:
 - **Build stage** (`maven:3.9-eclipse-temurin-21`): `pom.xml` is copied first and `dependency:go-offline` is run as a separate layer, so Maven dependencies are cached between builds and only re-downloaded when `pom.xml` changes. Note that `dependency:go-offline` only pre-fetches declared `<dependencies>`, not plugin-execution artifacts — `protobuf-maven-plugin`'s `protocArtifact`/`pluginArtifact` (the native protoc/protoc-gen-grpc-java binaries, see payment-service-grpc.md) are still fetched during the actual build step, so the image build needs network access even with a warm dependency cache.
-- **Runtime stage** (`eclipse-temurin:21-jre-alpine`): copies only the packaged jar into a minimal Alpine JRE image. No JDK, no Maven, no source in the final image.
 
-`.dockerignore` excludes `target/`, `.git/`, `.claude/`, `*.md`, and `dump.rdb`.
-
-All config values default to localhost with `postgres/postgres` credentials. Override via env vars: `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `CASSANDRA_HOST`, `CASSANDRA_PORT`, `CASSANDRA_KEYSPACE`, `CASSANDRA_DATACENTER`, `KAFKA_BOOTSTRAP_SERVERS`, `JWT_SECRET`, `JWT_EXPIRATION_MS`, `OAUTH2_ISSUER`, `TICKET_RESERVATION_MAX_RETRIES`, `TICKET_RESERVATION_HOLD_TTL`, `CASSANDRA_SCHEMA_CHECK_ENABLED`, `CASSANDRA_SCHEMA_CHECK_FAIL_ON_MISMATCH`, `REDIS_TIMEOUT`, `REDIS_CONNECT_TIMEOUT`, `REDIS_CIRCUIT_BREAKER_OPEN_DURATION`, `PAYMENT_SERVICE_ENABLED`, `PAYMENT_SERVICE_HOST`, `PAYMENT_SERVICE_PORT`, `PAYMENT_SERVICE_DEADLINE`, `PAYMENT_SERVICE_CONNECT_TIMEOUT`, `GRPC_API_ENABLED`, `GRPC_API_PORT`, `SERVER_SSL_ENABLED`, `SERVER_SSL_KEY_STORE`, `SERVER_SSL_KEY_STORE_PASSWORD`, `SERVER_SSL_KEY_STORE_TYPE`, `SERVER_SSL_KEY_ALIAS`, `GRPC_API_TLS_ENABLED`, `GRPC_API_TLS_CERT_CHAIN_FILE`, `GRPC_API_TLS_PRIVATE_KEY_FILE`. There is no payment service in docker-compose today — `PaymentGrpcConfig`'s channel is lazy (doesn't connect until a purchase is attempted), so the app starts fine without one. With the call enabled, every purchase would then fail with 502 and leave the ticket stuck `PAYING`, so `docker-compose.yml` sets `PAYMENT_SERVICE_ENABLED` to `false` by default (`${PAYMENT_SERVICE_ENABLED:-false}`): every purchase is approved with a simulated `SIMULATED-...` confirmation id and nothing calls out (dev/demo only). `application.yml` itself defaults to `true`, so `mvn spring-boot:run` and the packaged jar do call the payment service unless you export `PAYMENT_SERVICE_ENABLED=false`. Run `PAYMENT_SERVICE_ENABLED=true docker compose up -d app` (plus `PAYMENT_SERVICE_HOST`/`PORT`) to use a real one; see payment-service-grpc.md. This application's own gRPC server (port `9091` by default, exposed in `docker-compose.yml` alongside `8080`) starts with the app itself — see grpc-api-server.md and docs/grpc-api-exposure.md.
+All config values default to localhost with `postgres/postgres` credentials; every setting is overridable via the `${ENV_VAR:default}` placeholders in `application.yml`. There is no payment service in docker-compose today — `PaymentGrpcConfig`'s channel is lazy (doesn't connect until a purchase is attempted), so the app starts fine without one. With the call enabled, every purchase would then fail with 502 and leave the ticket stuck `PAYING`, so `docker-compose.yml` sets `PAYMENT_SERVICE_ENABLED` to `false` by default (`${PAYMENT_SERVICE_ENABLED:-false}`): every purchase is approved with a simulated `SIMULATED-...` confirmation id and nothing calls out (dev/demo only). `application.yml` itself defaults to `true`, so `mvn spring-boot:run` and the packaged jar do call the payment service unless you export `PAYMENT_SERVICE_ENABLED=false`. Run `PAYMENT_SERVICE_ENABLED=true docker compose up -d app` (plus `PAYMENT_SERVICE_HOST`/`PORT`) to use a real one; see payment-service-grpc.md. This application's own gRPC server (port `9091` by default, exposed in `docker-compose.yml` alongside `8080`) starts with the app itself — see grpc-api-server.md and docs/grpc-api-exposure.md.
 
 Both the REST API/web UI (HTTPS, via `server.ssl.*`, Spring Boot's own Tomcat config) and this
 application's own gRPC server (`grpc-api.tls.*`) are plaintext by default; `certs/generate-dev-certs.sh`
@@ -132,78 +127,5 @@ If this connects to a local PostgreSQL instead of the Docker container (error: `
 brew services stop postgresql@16   # adjust version as needed
 ```
 
-**Useful psql commands once connected:**
-
-```sql
-\dt                          -- list tables
-\d users                     -- describe the users table
-SELECT * FROM users;
-SELECT * FROM events;
-SELECT * FROM venues;
-SELECT * FROM performers;
-\q                           -- quit
-```
-
-## Development test users
-
-The `POST /api/v1/auth/register` endpoint always creates users as `ROLE_USER`. There is no API path to create an admin — the role must be updated directly in the database after registration.
-
-**Create both users via the register endpoint:**
-
-```bash
-# Regular user
-curl -X POST http://localhost:8080/api/v1/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{"username":"user1","email":"user1@example.com","password":"password123"}'
-
-# Admin (registers as ROLE_USER; promoted in the next step)
-curl -X POST http://localhost:8080/api/v1/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","email":"admin@example.com","password":"password123"}'
-```
-
-**Promote the admin user:**
-
-```bash
-docker exec -it eventmanager-postgres psql -U postgres -d eventdb
-```
-
-```sql
-UPDATE users SET role = 'ROLE_ADMIN' WHERE username = 'admin';
-
--- verify
-SELECT id, username, email, role, created_at FROM users;
-```
-
-Passwords are BCrypt-encoded by the app. Inserting rows directly via SQL would require pre-computing a BCrypt hash; using the register endpoint and then flipping the role column is the correct approach.
-
-**Login and use the token:**
-
-```bash
-# Login and capture token
-TOKEN=$(curl -s -X POST http://localhost:8080/api/v1/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"password123"}' | jq -r '.token')
-
-# Use token in subsequent requests
-curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/events
-```
-
-## Disabling authentication for development
-
-`DevSecurityConfig` (`com.eventmanager.config`, `@Profile("dev")`) defines a single `@Order(0)` filter chain that matches `/**` and calls `permitAll()` with CSRF disabled. Because `@Order(0)` is lower than all production chains (orders 1–4), it intercepts every request before any auth logic runs. The production `SecurityConfig` and `AuthorizationServerConfig` beans still load — they just never see any traffic.
-
-Activate with any of:
-
-```bash
-# Maven
-JAVA_HOME=... $MVN spring-boot:run -Dspring-boot.run.profiles=dev
-
-# Packaged jar
-java -Dspring.profiles.active=dev -jar target/event-manager-1.0.0.jar
-
-# Environment variable (shell or docker compose)
-SPRING_PROFILES_ACTIVE=dev
-```
-
-`application-dev.yml` is also loaded when the profile is active. It enables SQL logging (`spring.jpa.show-sql: true`) and sets `DEBUG` level for `com.eventmanager` and `org.springframework.security`. To re-enable authentication, remove the profile flag — no code changes needed.
+Test accounts (user/admin), getting a JWT, and running with auth disabled (`dev` profile): see the
+`dev-test-users` skill (`.claude/skills/dev-test-users/SKILL.md`).
