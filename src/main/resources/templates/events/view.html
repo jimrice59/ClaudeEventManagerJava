@@ -71,7 +71,7 @@
   <div class="card shadow-sm mt-4">
     <div class="card-header">Available Tickets</div>
     <div class="card-body">
-      <p class="text-muted small" th:if="${#lists.isEmpty(availableTickets.content)}">
+      <p class="text-muted small" th:if="${#lists.isEmpty(availableTickets.content) and ticketsUnavailable == null}">
         No tickets currently available.
       </p>
       <ul class="list-group list-group-flush mb-3" th:unless="${#lists.isEmpty(availableTickets.content)}">

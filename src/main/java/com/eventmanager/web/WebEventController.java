@@ -3,6 +3,7 @@ package com.eventmanager.web;
 import com.eventmanager.dto.EventRequest;
 import com.eventmanager.dto.EventResponse;
 import com.eventmanager.dto.PerformerDto;
+import com.eventmanager.exception.ReservationsUnavailableException;
 import com.eventmanager.service.EventService;
 import com.eventmanager.service.PerformerService;
 import com.eventmanager.service.TicketService;
@@ -77,8 +78,18 @@ public class WebEventController {
                        Model model) {
         log.debug("Received request to view event id={} (web UI)", id);
         model.addAttribute("event", eventService.getEventById(id));
-        model.addAttribute("numAvailableTickets", eventService.getNumAvailableTickets(id));
-        model.addAttribute("availableTickets", ticketService.getAvailableTickets(id, page, size));
+        // Both lookups subtract live Redis holds; if the hold store is down, still show the event
+        // with a banner rather than letting GlobalExceptionHandler return a JSON 503.
+        try {
+            model.addAttribute("numAvailableTickets", eventService.getNumAvailableTickets(id));
+            model.addAttribute("availableTickets", ticketService.getAvailableTickets(id, page, size));
+        } catch (ReservationsUnavailableException ex) {
+            log.warn("Could not load available tickets for event id={}: {}", id, ex.getMessage());
+            model.addAttribute("numAvailableTickets", "—");
+            model.addAttribute("availableTickets", WebTicketController.emptyPage(page, size));
+            model.addAttribute("ticketsUnavailable", true);
+            model.addAttribute("errorMessage", WebTicketController.RESERVATIONS_UNAVAILABLE_MESSAGE);
+        }
         return "events/view";
     }
 

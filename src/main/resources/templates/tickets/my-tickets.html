@@ -14,7 +14,7 @@
   <div th:if="${successMessage}" class="alert alert-success" th:text="${successMessage}"></div>
   <div th:if="${errorMessage}" class="alert alert-danger" th:text="${errorMessage}"></div>
 
-  <div th:if="${#lists.isEmpty(tickets.content)}" class="text-muted">
+  <div th:if="${#lists.isEmpty(tickets.content) and ticketsUnavailable == null}" class="text-muted">
     You don't have any tickets yet. Find an event and reserve one from its detail page.
   </div>
 

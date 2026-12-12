@@ -1,7 +1,9 @@
 package com.eventmanager.web;
 
 import com.eventmanager.dto.TicketResponse;
+import com.eventmanager.dto.PagedResponse;
 import com.eventmanager.exception.PaymentServiceUnavailableException;
+import com.eventmanager.exception.ReservationsUnavailableException;
 import com.eventmanager.exception.TicketPaymentInProgressException;
 import com.eventmanager.model.TicketStatus;
 import com.eventmanager.service.TicketService;
@@ -10,15 +12,18 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.ui.ExtendedModelMap;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
 /**
- * Unit tests for the Thymeleaf purchase handler's outcome mapping — specifically that a declined
- * payment (which TicketService returns normally, not as an exception) is not reported as a
- * successful purchase.
+ * Unit tests for the Thymeleaf ticket handlers' outcome mapping — that a declined payment (which
+ * TicketService returns normally, not as an exception) is not reported as a successful purchase,
+ * and that a hold-store (Redis) outage becomes a flash/model "errorMessage" rather than propagating
+ * to GlobalExceptionHandler's JSON 503.
  */
 @ExtendWith(MockitoExtension.class)
 class WebTicketControllerTest {
@@ -80,5 +85,58 @@ class WebTicketControllerTest {
         controller.purchase(1L, "tok", redirectAttrs);
 
         assertThat(redirectAttrs.getFlashAttributes().get("errorMessage")).isEqualTo(ex.getMessage());
+    }
+
+    private static ReservationsUnavailableException redisDown() {
+        return new ReservationsUnavailableException(new QueryTimeoutException("Redis command timed out"));
+    }
+
+    @Test
+    void reserve_flashesFriendlyMessageWhenRedisUnavailable() {
+        when(ticketService.reserveTicket(1L)).thenThrow(redisDown());
+
+        String view = controller.reserve(1L, 7L, redirectAttrs);
+
+        assertThat(view).isEqualTo("redirect:/ui/events/7");
+        assertThat(redirectAttrs.getFlashAttributes()).doesNotContainKey("successMessage");
+        assertThat(redirectAttrs.getFlashAttributes().get("errorMessage"))
+                .isEqualTo(WebTicketController.RESERVATIONS_UNAVAILABLE_MESSAGE);
+    }
+
+    @Test
+    void release_flashesFriendlyMessageWhenRedisUnavailable() {
+        when(ticketService.releaseTicket(1L)).thenThrow(redisDown());
+
+        String view = controller.release(1L, redirectAttrs);
+
+        assertThat(view).isEqualTo("redirect:/ui/tickets/me");
+        assertThat(redirectAttrs.getFlashAttributes()).doesNotContainKey("successMessage");
+        assertThat(redirectAttrs.getFlashAttributes().get("errorMessage"))
+                .isEqualTo(WebTicketController.RESERVATIONS_UNAVAILABLE_MESSAGE);
+    }
+
+    @Test
+    void purchase_flashesFriendlyMessageWhenRedisUnavailable() {
+        when(ticketService.purchaseTicket(1L, "tok", null)).thenThrow(redisDown());
+
+        String view = controller.purchase(1L, "tok", redirectAttrs);
+
+        assertThat(view).isEqualTo("redirect:/ui/tickets/me");
+        assertThat(redirectAttrs.getFlashAttributes()).doesNotContainKey("successMessage");
+        assertThat(redirectAttrs.getFlashAttributes().get("errorMessage"))
+                .isEqualTo(WebTicketController.RESERVATIONS_UNAVAILABLE_MESSAGE);
+    }
+
+    @Test
+    void myTickets_rendersPageWithErrorWhenRedisUnavailable() {
+        when(ticketService.getMyTickets(0, 20)).thenThrow(redisDown());
+        ExtendedModelMap model = new ExtendedModelMap();
+
+        String view = controller.myTickets(0, 20, model);
+
+        assertThat(view).isEqualTo("tickets/my-tickets");
+        assertThat(model.get("errorMessage")).isEqualTo(WebTicketController.RESERVATIONS_UNAVAILABLE_MESSAGE);
+        assertThat(model.get("ticketsUnavailable")).isEqualTo(true);
+        assertThat(((PagedResponse<?>) model.get("tickets")).getContent()).isEmpty();
     }
 }

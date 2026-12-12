@@ -1,7 +1,9 @@
 package com.eventmanager.web;
 
 import com.eventmanager.dto.TicketResponse;
+import com.eventmanager.dto.PagedResponse;
 import com.eventmanager.exception.PaymentServiceUnavailableException;
+import com.eventmanager.exception.ReservationsUnavailableException;
 import com.eventmanager.exception.TicketPaymentInProgressException;
 import com.eventmanager.model.TicketStatus;
 import com.eventmanager.service.TicketService;
@@ -13,6 +15,8 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import java.util.List;
+
 /**
  * Session-authenticated ticket actions for the Thymeleaf UI. There is no admin-only gate here —
  * same as the REST API's TicketController, ownership (not role) is what restricts
@@ -23,6 +27,13 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
  * PaymentServiceUnavailableException if the payment-service call itself fails) are caught here
  * and surfaced as a flash "errorMessage" rather than propagating to GlobalExceptionHandler, which
  * would otherwise render a raw JSON body instead of an HTML page.
+ * <p>
+ * The same goes for ReservationsUnavailableException, thrown by TicketHoldService when the hold
+ * store (Redis) is unreachable or times out: reserve, release and purchase flash
+ * {@link #RESERVATIONS_UNAVAILABLE_MESSAGE} and redirect where they normally would. GET /me can't
+ * redirect (it would redirect to itself), so it renders the page with that message as a model
+ * "errorMessage", an empty ticket list, and "ticketsUnavailable" set so the template doesn't claim
+ * the user has no tickets. Cancel never reads Redis (a SOLD ticket has no hold), so it can't hit this.
  */
 @Slf4j
 @Controller
@@ -30,14 +41,31 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 @RequiredArgsConstructor
 public class WebTicketController {
 
+    /** Shown when TicketHoldService throws ReservationsUnavailableException; shared with WebEventController. */
+    static final String RESERVATIONS_UNAVAILABLE_MESSAGE =
+            "Reservations are temporarily unavailable, please try again in a moment.";
+
     private final TicketService ticketService;
+
+    /** An empty page, for rendering a list page whose data couldn't be loaded. */
+    static <T> PagedResponse<T> emptyPage(int page, int size) {
+        return PagedResponse.<T>builder().content(List.of()).page(page).size(size)
+                .totalElements(0).totalPages(0).last(true).build();
+    }
 
     @GetMapping("/me")
     public String myTickets(@RequestParam(defaultValue = "0") int page,
                             @RequestParam(defaultValue = "20") int size,
                             Model model) {
         log.debug("Received request for current user's tickets: page={}, size={} (web UI)", page, size);
-        model.addAttribute("tickets", ticketService.getMyTickets(page, size));
+        try {
+            model.addAttribute("tickets", ticketService.getMyTickets(page, size));
+        } catch (ReservationsUnavailableException ex) {
+            log.warn("Could not load current user's tickets: {}", ex.getMessage());
+            model.addAttribute("tickets", emptyPage(page, size));
+            model.addAttribute("ticketsUnavailable", true);
+            model.addAttribute("errorMessage", RESERVATIONS_UNAVAILABLE_MESSAGE);
+        }
         return "tickets/my-tickets";
     }
 
@@ -51,6 +79,9 @@ public class WebTicketController {
         } catch (IllegalArgumentException | AccessDeniedException ex) {
             log.warn("Reserve failed for ticket id={}: {}", id, ex.getMessage());
             redirectAttrs.addFlashAttribute("errorMessage", ex.getMessage());
+        } catch (ReservationsUnavailableException ex) {
+            log.warn("Reserve failed for ticket id={}: {}", id, ex.getMessage());
+            redirectAttrs.addFlashAttribute("errorMessage", RESERVATIONS_UNAVAILABLE_MESSAGE);
         }
         return "redirect:/ui/events/" + eventId;
     }
@@ -64,6 +95,9 @@ public class WebTicketController {
         } catch (IllegalArgumentException | AccessDeniedException ex) {
             log.warn("Release failed for ticket id={}: {}", id, ex.getMessage());
             redirectAttrs.addFlashAttribute("errorMessage", ex.getMessage());
+        } catch (ReservationsUnavailableException ex) {
+            log.warn("Release failed for ticket id={}: {}", id, ex.getMessage());
+            redirectAttrs.addFlashAttribute("errorMessage", RESERVATIONS_UNAVAILABLE_MESSAGE);
         }
         return "redirect:/ui/tickets/me";
     }
@@ -93,6 +127,9 @@ public class WebTicketController {
             redirectAttrs.addFlashAttribute("errorMessage",
                     "We couldn't confirm your payment with the payment service, so your ticket is held as PAYING. "
                             + "It can't be retried or released from here — please contact support to resolve it.");
+        } catch (ReservationsUnavailableException ex) {
+            log.warn("Purchase failed for ticket id={}: {}", id, ex.getMessage());
+            redirectAttrs.addFlashAttribute("errorMessage", RESERVATIONS_UNAVAILABLE_MESSAGE);
         }
         return "redirect:/ui/tickets/me";
     }
