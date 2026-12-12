@@ -15,10 +15,10 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class CacheCircuitBreakerTest {
+class RedisCircuitBreakerTest {
 
     private final AtomicLong now = new AtomicLong(1_000);
-    private final CacheCircuitBreaker breaker = new CacheCircuitBreaker(Duration.ofNanos(100), now::get);
+    private final RedisCircuitBreaker breaker = new RedisCircuitBreaker(Duration.ofNanos(100), now::get);
 
     @Test
     void connectionFailureOpensItAndOnlyOneProbeGetsThroughOnceTheOpenPeriodEnds() {
@@ -96,5 +96,21 @@ class CacheCircuitBreakerTest {
         assertThat(breaker.isOpen()).isFalse();
         cache.put(1L, "v");
         assertThat(cache.get(1L).get()).isEqualTo("v");
+    }
+
+    @Test
+    void executeReturnsTheFallbackWithoutCallingRedisWhileOpen() {
+        AtomicInteger redisCalls = new AtomicInteger();
+
+        assertThatThrownBy(() -> breaker.execute(() -> {
+            redisCalls.incrementAndGet();
+            throw new RedisConnectionFailureException("down");
+        }, () -> "fallback")).isInstanceOf(RedisConnectionFailureException.class);
+
+        assertThat(breaker.execute(() -> {
+            redisCalls.incrementAndGet();
+            return "redis";
+        }, () -> "fallback")).isEqualTo("fallback");
+        assertThat(redisCalls).hasValue(1);
     }
 }

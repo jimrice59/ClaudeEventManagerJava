@@ -88,12 +88,12 @@ ticket-reservation:
   # How long a reservation (a Redis hold) lasts before it expires and the ticket is available again.
   hold-ttl: ${TICKET_RESERVATION_HOLD_TTL:2m}
 
-# Spring cache (@Cacheable) only: after a Redis connection failure or timeout, skip the cache (read
-# Postgres directly) for this long instead of making every cache call wait out the Redis timeout —
-# see CacheCircuitBreaker. Reservation holds and the rate limiter are not affected.
-cache:
+# After a Redis connection failure or timeout, skip Redis for this long instead of making every call
+# wait out the Redis timeout (see RedisCircuitBreaker): the @Cacheable cache reads Postgres directly,
+# the rate limiter lets requests through, and reservation holds return 503 immediately.
+redis:
   circuit-breaker:
-    open-duration: ${CACHE_CIRCUIT_BREAKER_OPEN_DURATION:5s}
+    open-duration: ${REDIS_CIRCUIT_BREAKER_OPEN_DURATION:5s}
 
 # gRPC client config for the external payment service called synchronously from
 # TicketService.purchaseTicket — see docs/payment-service-integration.md.

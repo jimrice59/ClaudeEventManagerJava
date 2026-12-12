@@ -2,7 +2,6 @@ package com.eventmanager.config;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.CachingConfigurer;
@@ -11,7 +10,6 @@ import org.springframework.cache.interceptor.CacheOperationInvocationContext;
 import org.springframework.cache.interceptor.CacheResolver;
 import org.springframework.context.annotation.Configuration;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -27,9 +25,9 @@ import java.util.concurrent.ConcurrentHashMap;
  *       put/evict/clear is simply dropped.</li>
  *   <li>{@link #cacheResolver()} wraps every cache in a {@link CircuitBreakingCache}: after a
  *       connection failure or timeout, the cache is skipped entirely for
- *       {@code cache.circuit-breaker.open-duration} instead of each call waiting out the Redis
- *       timeout again (see {@link CacheCircuitBreaker}). One breaker is shared by all caches, since
- *       they all live in the same Redis.</li>
+ *       {@code redis.circuit-breaker.open-duration} instead of each call waiting out the Redis
+ *       timeout again. The {@link RedisCircuitBreaker} is the app-wide one, shared with the rate
+ *       limiter and the reservation holds, since they all use the same Redis.</li>
  * </ul>
  *
  * <p>Only Spring's cache abstraction is covered. Code that talks to Redis directly is unaffected —
@@ -45,14 +43,13 @@ import java.util.concurrent.ConcurrentHashMap;
 public class CacheErrorHandlingConfig implements CachingConfigurer {
 
     private final ObjectProvider<CacheManager> cacheManager;
-    private final CacheCircuitBreaker circuitBreaker;
+    private final RedisCircuitBreaker circuitBreaker;
 
     // CacheManager is looked up lazily: CachingConfigurer beans are created early, before the
     // cache manager bean necessarily exists.
-    public CacheErrorHandlingConfig(ObjectProvider<CacheManager> cacheManager,
-                                    @Value("${cache.circuit-breaker.open-duration:5s}") Duration openDuration) {
+    public CacheErrorHandlingConfig(ObjectProvider<CacheManager> cacheManager, RedisCircuitBreaker circuitBreaker) {
         this.cacheManager = cacheManager;
-        this.circuitBreaker = new CacheCircuitBreaker(openDuration);
+        this.circuitBreaker = circuitBreaker;
     }
 
     @Override
@@ -65,18 +62,14 @@ public class CacheErrorHandlingConfig implements CachingConfigurer {
         return new CircuitBreakingCacheResolver(cacheManager, circuitBreaker);
     }
 
-    CacheCircuitBreaker circuitBreaker() {
-        return circuitBreaker;
-    }
-
     /** Resolves caches like Spring's {@code SimpleCacheResolver}, then wraps each in the breaker. */
     static class CircuitBreakingCacheResolver implements CacheResolver {
 
         private final ObjectProvider<CacheManager> cacheManager;
-        private final CacheCircuitBreaker breaker;
+        private final RedisCircuitBreaker breaker;
         private final Map<String, CircuitBreakingCache> wrapped = new ConcurrentHashMap<>();
 
-        CircuitBreakingCacheResolver(ObjectProvider<CacheManager> cacheManager, CacheCircuitBreaker breaker) {
+        CircuitBreakingCacheResolver(ObjectProvider<CacheManager> cacheManager, RedisCircuitBreaker breaker) {
             this.cacheManager = cacheManager;
             this.breaker = breaker;
         }

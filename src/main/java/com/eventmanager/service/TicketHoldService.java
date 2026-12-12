@@ -98,6 +98,7 @@ public class TicketHoldService {
 
     private final StringRedisTemplate redisTemplate;
     private final TicketReservationProperties properties;
+    private final com.eventmanager.config.RedisCircuitBreaker circuitBreaker;
 
     static String holdKey(Long ticketId) {
         return "hold:ticket:" + ticketId;
@@ -183,11 +184,16 @@ public class TicketHoldService {
      * Runs a Redis call, converting any Redis error (connection refused, command timeout, script
      * error) into ReservationsUnavailableException (→ 503), so reservations fail closed with a
      * clear message. A dedicated exception, rather than mapping Spring's DataAccessException
-     * subtypes globally: QueryTimeoutException, for one, also comes from Postgres.
+     * subtypes globally: QueryTimeoutException, for one, also comes from Postgres. While the shared
+     * RedisCircuitBreaker is open (Redis recently failed), throws it immediately without calling
+     * Redis, instead of each call waiting out the Redis timeout.
      */
-    private static <T> T redis(java.util.function.Supplier<T> call) {
+    private <T> T redis(java.util.function.Supplier<T> call) {
         try {
-            return call.get();
+            return circuitBreaker.execute(call, () -> {
+                throw new com.eventmanager.exception.ReservationsUnavailableException(
+                        new IllegalStateException("Redis circuit breaker open"));
+            });
         } catch (org.springframework.dao.DataAccessException e) {
             log.error("Hold store (Redis) unavailable: {}", e.getMessage());
             throw new com.eventmanager.exception.ReservationsUnavailableException(e);

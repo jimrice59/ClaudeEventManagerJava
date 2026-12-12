@@ -1,5 +1,6 @@
 package com.eventmanager.ratelimit;
 
+import com.eventmanager.config.RedisCircuitBreaker;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -52,6 +53,7 @@ public class RateLimiter {
 
     private final StringRedisTemplate redisTemplate;
     private final RateLimitProperties properties;
+    private final RedisCircuitBreaker circuitBreaker;
 
     /**
      * Returns true if the caller identified by {@code identifier} (e.g. {@code "ip:1.2.3.4"}) may
@@ -60,7 +62,9 @@ public class RateLimiter {
      * <p>
      * Fails open (returns true) if Redis is unreachable: a rate limiter's own datastore being
      * down should never itself take the whole API down, which is what would happen if every
-     * request were rejected on a caught exception instead.
+     * request were rejected on a caught exception instead. While the shared
+     * {@link RedisCircuitBreaker} is open (Redis recently failed), it fails open immediately
+     * without calling Redis, instead of each request waiting out the Redis timeout.
      */
     public boolean isAllowed(String identifier) {
         String key = KEY_PREFIX + identifier;
@@ -69,10 +73,10 @@ public class RateLimiter {
         String member = now + ":" + UUID.randomUUID();
 
         try {
-            Long result = redisTemplate.execute(SLIDING_WINDOW_SCRIPT,
+            Long result = circuitBreaker.execute(() -> redisTemplate.execute(SLIDING_WINDOW_SCRIPT,
                     List.of(key),
                     String.valueOf(now), String.valueOf(windowMillis),
-                    String.valueOf(properties.getMaxRequests()), member);
+                    String.valueOf(properties.getMaxRequests()), member), () -> 1L);
             return result != null && result == 1L;
         } catch (Exception e) {
             log.warn("Rate limiter failed open for key='{}': {}", key, e.getMessage());

@@ -33,7 +33,7 @@ class CacheErrorHandlingConfigTest {
     void cacheOperationsWithRedisDownFallThroughToTheMethod() {
         try (var ctx = newContext()) {
             CachedService service = ctx.getBean(CachedService.class);
-            CacheCircuitBreaker breaker = ctx.getBean(CacheErrorHandlingConfig.class).circuitBreaker();
+            RedisCircuitBreaker breaker = ctx.getBean(RedisCircuitBreaker.class);
             assertThat(breaker.isOpen()).isFalse();
 
             // Failed get = miss: the method runs every time (nothing can be cached either).
@@ -74,7 +74,7 @@ class CacheErrorHandlingConfigTest {
 
     @Configuration
     @EnableCaching
-    @Import({RedisConfig.class, CacheErrorHandlingConfig.class})
+    @Import({RedisConfig.class, CacheErrorHandlingConfig.class, RedisCircuitBreaker.class})
     static class TestConfig {
 
         @Bean

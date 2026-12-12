@@ -7,7 +7,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
 /**
- * Wraps a cache so calls go through a {@link CacheCircuitBreaker}. While the breaker is open the
+ * Wraps a cache so calls go through a {@link RedisCircuitBreaker}. While the breaker is open the
  * delegate is not called at all: reads are misses, writes and evictions are dropped. Errors from the
  * delegate are reported to the breaker and rethrown, so the {@code CacheErrorHandler} still logs
  * (and swallows) them.
@@ -15,9 +15,9 @@ import java.util.function.Supplier;
 class CircuitBreakingCache implements Cache {
 
     private final Cache delegate;
-    private final CacheCircuitBreaker breaker;
+    private final RedisCircuitBreaker breaker;
 
-    CircuitBreakingCache(Cache delegate, CacheCircuitBreaker breaker) {
+    CircuitBreakingCache(Cache delegate, RedisCircuitBreaker breaker) {
         this.delegate = delegate;
         this.breaker = breaker;
     }
@@ -48,14 +48,13 @@ class CircuitBreakingCache implements Cache {
 
     @Override
     public <T> T get(Object key, Callable<T> valueLoader) {
-        if (!breaker.allowRequest()) {
+        return breaker.execute(() -> delegate.get(key, valueLoader), () -> {
             try {
                 return valueLoader.call();
             } catch (Exception e) {
                 throw new ValueRetrievalException(key, valueLoader, e);
             }
-        }
-        return call(() -> delegate.get(key, valueLoader), null);
+        });
     }
 
     @Override
@@ -108,16 +107,6 @@ class CircuitBreakingCache implements Cache {
     }
 
     private <T> T call(Supplier<T> action, T whenOpen) {
-        if (!breaker.allowRequest()) {
-            return whenOpen;
-        }
-        try {
-            T result = action.get();
-            breaker.recordSuccess();
-            return result;
-        } catch (RuntimeException e) {
-            breaker.recordFailure(e);
-            throw e;
-        }
+        return breaker.execute(action, () -> whenOpen);
     }
 }
