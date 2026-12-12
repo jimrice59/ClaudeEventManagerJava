@@ -3,6 +3,8 @@ paths:
   - "src/main/java/com/eventmanager/service/**"
   - "src/main/java/com/eventmanager/config/RedisConfig.java"
   - "src/main/java/com/eventmanager/config/CacheErrorHandlingConfig.java"
+  - "src/main/java/com/eventmanager/config/CacheCircuitBreaker.java"
+  - "src/main/java/com/eventmanager/config/CircuitBreakingCache.java"
 ---
 
 # Redis Caching
@@ -40,18 +42,32 @@ Cache is configured in `RedisConfig` with JSON serialization (`GenericJackson2Js
 
 **`GenericJackson2JsonRedisSerializer`'s own no-arg `ObjectMapper` cannot serialize `java.time.LocalDateTime`** — it has no `JavaTimeModule` registered, unlike the app-wide `ObjectMapper` Spring Boot auto-configures for the REST API (which gets JSR-310 support automatically via `spring-boot-starter-json`). Every DTO with a `LocalDateTime` field (`EventResponse.eventDate`/`createdAt`/`updatedAt`, `TicketResponse.eventDate`) would throw `SerializationException` on first cache write, surfacing as a 500 on `getEventById`/`getAllEvents`/etc. — and since caching is disabled in the test profile (`spring.cache.type: none`), this class of bug is invisible to `mvn test` and only reproduces against a real Redis. `RedisConfig.redisObjectMapper()` fixes this by building its own `ObjectMapper` that replicates what the no-arg serializer does internally (all-field visibility via `setVisibility(PropertyAccessor.ALL, ANY)`, plus `activateDefaultTyping(..., NON_FINAL, PROPERTY)` so cached JSON carries `@class` metadata and deserializes back to the right concrete DTO) and additionally registers `JavaTimeModule`, then passes that mapper to `new GenericJackson2JsonRedisSerializer(objectMapper)`.
 
-**Failure mode — fail open (cache only).** `CacheErrorHandlingConfig` (a `CachingConfigurer`) installs a
-`CacheErrorHandler` that logs a WARN and swallows every cache get/put/evict/clear error — e.g.
-`RedisConnectionFailureException` or a command timeout when Redis is down, or a
-`SerializationException`. A failed get counts as a miss, so the `@Cacheable` method runs and reads
-Postgres; a failed put/evict is dropped. Requests therefore keep working with Redis down, just
-uncached (before this, every `@Cacheable` method threw, and e.g. `GET /ui/events/{id}` returned
-`GlobalExceptionHandler` JSON instead of HTML). A refused connection fails fast, but if Redis hangs each cache call can still wait up to
-`spring.data.redis.timeout`/`connect-timeout` (2s) before falling back, so such an outage makes
-cached reads slower, not failed. A dropped evict can leave a stale
-entry if Redis comes back with its data; the TTL bounds it. This covers only Spring's cache
-abstraction: `TicketHoldService`, `RateLimiter` and `PaymentCacheService` use `StringRedisTemplate`
-directly and keep their own policies — reservation holds still **fail closed** with
-`ReservationsUnavailableException` (see reservation-holds.md), so `getNumAvailableTickets` (cached,
-but it also reads the holds) still reports reservations unavailable. Covered by
-`CacheErrorHandlingConfigTest`, which wires the real `RedisConfig` against a dead Redis port.
+**Failure mode — fail open (cache only).** `CacheErrorHandlingConfig` (a `CachingConfigurer`) does two things:
+
+- **Error handler.** Its `CacheErrorHandler` logs a WARN and swallows every cache get/put/evict/clear
+  error (`RedisConnectionFailureException`, `QueryTimeoutException`, `SerializationException`, ...).
+  A failed get counts as a miss, so the `@Cacheable` method runs and reads Postgres; a failed
+  put/evict is dropped. Before this, every `@Cacheable` method threw with Redis down, and e.g.
+  `GET /ui/events/{id}` returned `GlobalExceptionHandler` JSON instead of HTML.
+- **Circuit breaker.** Its `cacheResolver()` wraps each cache from the `RedisCacheManager` bean (left
+  unchanged) in a `CircuitBreakingCache`, sharing one `CacheCircuitBreaker`. A stopped Redis
+  container makes calls *hang* until `spring.data.redis.timeout` (2s), not get refused, so without
+  it every cache get and put waited 2s (measured live: 6s per `GET /api/v1/events/7`, 10s for
+  `GET /ui/events/7`). After one connection failure or command timeout (not other errors, e.g. a
+  `SerializationException`) the breaker opens for `cache.circuit-breaker.open-duration`
+  (`CACHE_CIRCUIT_BREAKER_OPEN_DURATION`, default `5s`): gets are misses, puts/evicts are dropped,
+  `get(key, loader)` calls the loader, and Redis isn't touched. When the period ends, exactly one
+  call is let through as a probe (CAS) — success closes the breaker (INFO log), failure reopens it.
+  Only the open/close transitions are logged by the breaker; the WARN per error comes from the
+  error handler. Measured live with it: 2s per API read and 4s for the event page, plus a 2s probe
+  every 5s; back to milliseconds once Redis returns.
+
+**The remaining 2s per request is the rate limiter**, which talks to Redis directly and isn't behind
+this breaker (it fails open, but only after the timeout — see rate-limiting.md); the event page's
+extra 2s is `TicketHoldService`. This covers only Spring's cache abstraction: `TicketHoldService`,
+`RateLimiter` and `PaymentCacheService` use `StringRedisTemplate` directly and keep their own
+policies — reservation holds still **fail closed** with `ReservationsUnavailableException` (see
+reservation-holds.md), so `getNumAvailableTickets` (cached, but it also reads the holds) still
+reports reservations unavailable. A dropped or skipped evict can leave a stale entry if Redis comes
+back with its data; the TTL bounds it. Covered by `CacheErrorHandlingConfigTest` (the real
+`RedisConfig` against a dead Redis port) and `CacheCircuitBreakerTest`.
