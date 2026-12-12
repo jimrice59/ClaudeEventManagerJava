@@ -36,11 +36,17 @@ public class TicketController {
 
     private final TicketService ticketService;
 
-    @Operation(summary = "Get ticket by ID")
+    @Operation(summary = "Get ticket by ID",
+               description = "Checks Redis for a live reservation hold first, then reads Postgres. While the " +
+                             "ticket is held it is reported as RESERVED with the holder's userId and " +
+                             "holdExpiresAt (Postgres still stores it as AVAILABLE). Not cached, since a cached " +
+                             "answer would outlive the hold.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Ticket found",
                     content = @Content(schema = @Schema(implementation = TicketResponse.class))),
-            @ApiResponse(responseCode = "404", description = "Ticket not found", content = @Content)
+            @ApiResponse(responseCode = "404", description = "Ticket not found", content = @Content),
+            @ApiResponse(responseCode = "503", description = "Reservation store (Redis) unavailable",
+                    content = @Content)
     })
     @GetMapping("/{id}")
     public ResponseEntity<TicketResponse> getTicketById(
@@ -50,13 +56,16 @@ public class TicketController {
     }
 
     @Operation(summary = "List my tickets", security = @SecurityRequirement(name = "bearerAuth"),
-               description = "Requires authentication. Returns a paginated page of every ticket owned by the " +
-                             "caller (resolved from the JWT), across all events and statuses, ordered by ticket id. " +
-                             "There is no way to list another user's tickets — only the caller's own JWT user id " +
-                             "is ever used.")
+               description = "Requires authentication. Returns a paginated page of every ticket the caller " +
+                             "(resolved from the JWT) currently holds in Redis (reported as RESERVED, with " +
+                             "holdExpiresAt) or owns in Postgres (PAYING or SOLD), across all events, ordered by " +
+                             "ticket id. There is no way to list another user's tickets — only the caller's own " +
+                             "JWT user id is ever used.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Page of the caller's tickets (may be empty)"),
-            @ApiResponse(responseCode = "401", description = "Not authenticated", content = @Content)
+            @ApiResponse(responseCode = "401", description = "Not authenticated", content = @Content),
+            @ApiResponse(responseCode = "503", description = "Reservation store (Redis) unavailable",
+                    content = @Content)
     })
     @GetMapping("/me")
     @PreAuthorize("isAuthenticated()")
@@ -85,14 +94,19 @@ public class TicketController {
     }
 
     @Operation(summary = "Reserve a ticket", security = @SecurityRequirement(name = "bearerAuth"),
-               description = "Requires authentication (any role). The ticket must currently be AVAILABLE; " +
-                             "it is stamped with the caller's user id (from the JWT) and moved to RESERVED.")
+               description = "Requires authentication (any role). The ticket must be AVAILABLE and not already " +
+                             "held. Places a Redis hold for the caller (from the JWT) that expires on its own " +
+                             "after the configured hold TTL; Postgres is not written. The response shows RESERVED " +
+                             "and holdExpiresAt. Of concurrent reserves of one ticket, exactly one wins.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Ticket reserved",
                     content = @Content(schema = @Schema(implementation = TicketResponse.class))),
-            @ApiResponse(responseCode = "400", description = "Ticket is not currently AVAILABLE", content = @Content),
+            @ApiResponse(responseCode = "400", description = "Ticket is not AVAILABLE, or is already held",
+                    content = @Content),
             @ApiResponse(responseCode = "401", description = "Not authenticated", content = @Content),
-            @ApiResponse(responseCode = "404", description = "Ticket not found", content = @Content)
+            @ApiResponse(responseCode = "404", description = "Ticket not found", content = @Content),
+            @ApiResponse(responseCode = "503", description = "Reservation store (Redis) unavailable",
+                    content = @Content)
     })
     @PostMapping("/{id}/reserve")
     @PreAuthorize("isAuthenticated()")
@@ -103,16 +117,19 @@ public class TicketController {
     }
 
     @Operation(summary = "Release a reserved ticket", security = @SecurityRequirement(name = "bearerAuth"),
-               description = "Requires authentication (any role). The ticket must currently be RESERVED and " +
-                             "the caller must be the same user who reserved it (from the JWT); moves it back to " +
-                             "AVAILABLE and clears its owner.")
+               description = "Requires authentication (any role). Deletes the caller's Redis hold on the " +
+                             "ticket, making it available to reserve again; Postgres is not written. A hold " +
+                             "also expires on its own after the configured hold TTL.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Ticket released",
                     content = @Content(schema = @Schema(implementation = TicketResponse.class))),
-            @ApiResponse(responseCode = "400", description = "Ticket is not currently RESERVED", content = @Content),
+            @ApiResponse(responseCode = "400", description = "Ticket is not held (or the hold already expired)",
+                    content = @Content),
             @ApiResponse(responseCode = "401", description = "Not authenticated", content = @Content),
-            @ApiResponse(responseCode = "403", description = "Ticket was reserved by a different user", content = @Content),
-            @ApiResponse(responseCode = "404", description = "Ticket not found", content = @Content)
+            @ApiResponse(responseCode = "403", description = "Ticket is held by a different user", content = @Content),
+            @ApiResponse(responseCode = "404", description = "Ticket not found", content = @Content),
+            @ApiResponse(responseCode = "503", description = "Reservation store (Redis) unavailable",
+                    content = @Content)
     })
     @PostMapping("/{id}/release")
     @PreAuthorize("isAuthenticated()")
@@ -123,10 +140,11 @@ public class TicketController {
     }
 
     @Operation(summary = "Purchase a reserved ticket", security = @SecurityRequirement(name = "bearerAuth"),
-               description = "Requires authentication (any role). The ticket must currently be RESERVED and " +
-                             "the caller must be the same user who reserved it (from the JWT). Charges " +
+               description = "Requires authentication (any role). The ticket must be AVAILABLE in Postgres and " +
+                             "currently held (reserved) by the caller in Redis (from the JWT). Charges " +
                              "request.paymentToken (a tokenized payment-method reference, never raw card data) " +
-                             "via the payment service over gRPC: moves the ticket to PAYING first, then to SOLD " +
+                             "via the payment service over gRPC: moves the ticket to PAYING first (owned by the " +
+                             "caller) and then deletes the hold, then to SOLD " +
                              "on approval (recording a PURCHASE ticket operation) or back to AVAILABLE on decline " +
                              "(recording a PAYMENT_DECLINED ticket operation). Optionally accepts " +
                              "request.paymentRequestId as an idempotency key for the payment-service call; if " +
@@ -135,10 +153,10 @@ public class TicketController {
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Ticket purchased or payment declined (check status)",
                     content = @Content(schema = @Schema(implementation = TicketResponse.class))),
-            @ApiResponse(responseCode = "400", description = "Validation error, or the ticket is not currently RESERVED",
-                    content = @Content),
+            @ApiResponse(responseCode = "400", description = "Validation error, the ticket is not AVAILABLE, or the " +
+                    "caller has no hold on it (e.g. the hold expired)", content = @Content),
             @ApiResponse(responseCode = "401", description = "Not authenticated", content = @Content),
-            @ApiResponse(responseCode = "403", description = "Ticket was reserved by a different user", content = @Content),
+            @ApiResponse(responseCode = "403", description = "Ticket is held by a different user", content = @Content),
             @ApiResponse(responseCode = "404", description = "Ticket not found", content = @Content),
             @ApiResponse(responseCode = "409", description = "A purchase attempt is already in progress for this ticket (status is PAYING)",
                     content = @Content),
