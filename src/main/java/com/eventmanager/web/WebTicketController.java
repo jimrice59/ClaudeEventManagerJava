@@ -17,8 +17,9 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
  * Session-authenticated ticket actions for the Thymeleaf UI. There is no admin-only gate here —
  * same as the REST API's TicketController, ownership (not role) is what restricts
  * release/purchase/cancel, enforced inside TicketService. Business-rule failures
- * (IllegalArgumentException for a stale/invalid status, AccessDeniedException for a ticket owned
- * by someone else, TicketPaymentInProgressException for a concurrent purchase attempt, and
+ * (IllegalArgumentException for a stale/invalid status or a missing/expired reservation hold,
+ * AccessDeniedException for a ticket held or owned by someone else,
+ * TicketPaymentInProgressException for a concurrent purchase attempt, and
  * PaymentServiceUnavailableException if the payment-service call itself fails) are caught here
  * and surfaced as a flash "errorMessage" rather than propagating to GlobalExceptionHandler, which
  * would otherwise render a raw JSON body instead of an HTML page.

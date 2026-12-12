@@ -25,7 +25,9 @@ import org.springframework.web.bind.annotation.*;
  * (see EventService.createEvent / deleteEvent) — there is no external create or delete
  * operation for individual tickets. There is also no generic "set status" operation:
  * each valid transition (reserve, release, purchase, cancel) has its own dedicated endpoint,
- * each enforcing the same ownership/prior-status validation the transition has always required.
+ * with its status and ownership rules enforced in TicketService. Reserve and release are Redis
+ * holds that expire on their own (RESERVED is never stored in Postgres); purchase and cancel
+ * are the only transitions that write the ticket row.
  */
 @Slf4j
 @RestController
