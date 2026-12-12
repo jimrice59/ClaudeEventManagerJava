@@ -3,6 +3,7 @@ package com.eventmanager.config;
 import io.lettuce.core.ClientOptions;
 import io.lettuce.core.SocketOptions;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.convert.ApplicationConversionService;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.CachePut;
 import org.springframework.cache.annotation.Cacheable;
@@ -30,13 +31,17 @@ class CacheErrorHandlingConfigTest {
 
     @Test
     void cacheOperationsWithRedisDownFallThroughToTheMethod() {
-        try (var ctx = new AnnotationConfigApplicationContext(TestConfig.class)) {
+        try (var ctx = newContext()) {
             CachedService service = ctx.getBean(CachedService.class);
+            CacheCircuitBreaker breaker = ctx.getBean(CacheErrorHandlingConfig.class).circuitBreaker();
+            assertThat(breaker.isOpen()).isFalse();
 
             // Failed get = miss: the method runs every time (nothing can be cached either).
             assertThat(service.get(1L)).isEqualTo("value-1");
             assertThat(service.get(1L)).isEqualTo("value-1");
             assertThat(service.calls()).isEqualTo(2);
+            // The first connection failure opened the shared breaker: later calls skip Redis.
+            assertThat(breaker.isOpen()).isTrue();
 
             assertThat(service.put(2L)).isEqualTo("value-2");
             assertThatCode(() -> service.evict(1L)).doesNotThrowAnyException();
@@ -44,9 +49,18 @@ class CacheErrorHandlingConfigTest {
         }
     }
 
+    /** Boot's conversion service, so the {@code @Value} "5s" default binds to a Duration as in the app. */
+    private static AnnotationConfigApplicationContext newContext() {
+        var ctx = new AnnotationConfigApplicationContext();
+        ctx.getBeanFactory().setConversionService(ApplicationConversionService.getSharedInstance());
+        ctx.register(TestConfig.class);
+        ctx.refresh();
+        return ctx;
+    }
+
     @Test
     void handlerSwallowsEveryKindOfCacheError() {
-        var handler = new CacheErrorHandlingConfig().errorHandler();
+        var handler = new CacheErrorHandlingConfig.LoggingCacheErrorHandler();
         var cache = new org.springframework.cache.concurrent.ConcurrentMapCache("events");
         var failure = new IllegalStateException("redis down");
 
