@@ -47,7 +47,10 @@ traffic. Disabled entirely in the `test` profile (`application-test.yml`) since 
 `@AutoConfigureMockMvc` would otherwise route every `MockMvc` request through this filter.
 
 **Failure mode:** `RateLimiter.isAllowed` catches any exception from the Redis call and fails open (returns
-`true`), logging a `WARN`. A rate limiter's own datastore being unreachable should never itself take the whole
+`true`), logging a `WARN`. The script call goes through the shared `RedisCircuitBreaker`
+(see redis-caching.md): after one Redis connection failure or timeout, `isAllowed` returns `true` for the
+next `redis.circuit-breaker.open-duration` (5s) without calling Redis, instead of every request first waiting
+out the 2s Redis timeout. A rate limiter's own datastore being unreachable should never itself take the whole
 API down — that would turn a transient Redis blip into a hard outage for every client, which is a worse outcome
 than temporarily not rate-limiting at all.
 
@@ -56,7 +59,8 @@ and a JSON body matching `GlobalExceptionHandler.ErrorResponse`'s shape (`{"stat
 constructed by hand here since this filter runs ahead of Spring MVC/`GlobalExceptionHandler` entirely).
 
 **`RateLimiterTest`** covers: `isAllowed` returns `true` when the Lua script returns `1` (under limit), `false`
-when it returns `0` (limit exceeded), and `true` (fail-open) when `StringRedisTemplate.execute` throws — no real
+when it returns `0` (limit exceeded), and `true` (fail-open) when `StringRedisTemplate.execute` throws, and — with a real `RedisCircuitBreaker` — that after a
+`RedisConnectionFailureException` further calls return `true` without calling Redis at all — no real
 Redis involved; the script's own return value is stubbed directly via a mocked `StringRedisTemplate`, so this
 tests `RateLimiter`'s Java-side contract (result interpretation, fail-open behavior) rather than the Lua script's
 correctness, which was instead verified live against a real Redis during development (a low

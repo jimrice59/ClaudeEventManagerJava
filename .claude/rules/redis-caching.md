@@ -3,7 +3,7 @@ paths:
   - "src/main/java/com/eventmanager/service/**"
   - "src/main/java/com/eventmanager/config/RedisConfig.java"
   - "src/main/java/com/eventmanager/config/CacheErrorHandlingConfig.java"
-  - "src/main/java/com/eventmanager/config/CacheCircuitBreaker.java"
+  - "src/main/java/com/eventmanager/config/RedisCircuitBreaker.java"
   - "src/main/java/com/eventmanager/config/CircuitBreakingCache.java"
 ---
 
@@ -50,24 +50,30 @@ Cache is configured in `RedisConfig` with JSON serialization (`GenericJackson2Js
   put/evict is dropped. Before this, every `@Cacheable` method threw with Redis down, and e.g.
   `GET /ui/events/{id}` returned `GlobalExceptionHandler` JSON instead of HTML.
 - **Circuit breaker.** Its `cacheResolver()` wraps each cache from the `RedisCacheManager` bean (left
-  unchanged) in a `CircuitBreakingCache`, sharing one `CacheCircuitBreaker`. A stopped Redis
+  unchanged) in a `CircuitBreakingCache`, all sharing the app-wide `RedisCircuitBreaker` bean (also used by the rate limiter and reservation holds — see below). A stopped Redis
   container makes calls *hang* until `spring.data.redis.timeout` (2s), not get refused, so without
   it every cache get and put waited 2s (measured live: 6s per `GET /api/v1/events/7`, 10s for
   `GET /ui/events/7`). After one connection failure or command timeout (not other errors, e.g. a
-  `SerializationException`) the breaker opens for `cache.circuit-breaker.open-duration`
-  (`CACHE_CIRCUIT_BREAKER_OPEN_DURATION`, default `5s`): gets are misses, puts/evicts are dropped,
+  `SerializationException`) the breaker opens for `redis.circuit-breaker.open-duration`
+  (`REDIS_CIRCUIT_BREAKER_OPEN_DURATION`, default `5s`): gets are misses, puts/evicts are dropped,
   `get(key, loader)` calls the loader, and Redis isn't touched. When the period ends, exactly one
   call is let through as a probe (CAS) — success closes the breaker (INFO log), failure reopens it.
   Only the open/close transitions are logged by the breaker; the WARN per error comes from the
-  error handler. Measured live with it: 2s per API read and 4s for the event page, plus a 2s probe
-  every 5s; back to milliseconds once Redis returns.
+  error handler.
 
-**The remaining 2s per request is the rate limiter**, which talks to Redis directly and isn't behind
-this breaker (it fails open, but only after the timeout — see rate-limiting.md); the event page's
-extra 2s is `TicketHoldService`. This covers only Spring's cache abstraction: `TicketHoldService`,
-`RateLimiter` and `PaymentCacheService` use `StringRedisTemplate` directly and keep their own
-policies — reservation holds still **fail closed** with `ReservationsUnavailableException` (see
-reservation-holds.md), so `getNumAvailableTickets` (cached, but it also reads the holds) still
-reports reservations unavailable. A dropped or skipped evict can leave a stale entry if Redis comes
-back with its data; the TTL bounds it. Covered by `CacheErrorHandlingConfigTest` (the real
-`RedisConfig` against a dead Redis port) and `CacheCircuitBreakerTest`.
+**One breaker for all Redis callers.** `RedisCircuitBreaker` (`com.eventmanager.config`, a
+`@Component`) exposes `execute(redisCall, whenOpen)`; each caller supplies its own fallback, so each
+keeps its own failure policy: the cache misses/drops (fail open), `RateLimiter` allows the request
+(fail open), and `TicketHoldService` throws `ReservationsUnavailableException` (still **fail
+closed**, 503 — just immediately). They share one breaker because they share one Redis: whichever
+caller sees the first timeout opens it for all, and whichever call comes first after the open
+period is the probe. `PaymentCacheService` is **not** behind it (it only runs during a purchase,
+which needs a hold, so it's already short-circuited by the hold check). Measured live with Redis
+stopped (`docker compose stop redis`): before, 6s per `GET /api/v1/events/7` and 10s per
+`GET /ui/events/7`; with the cache-only breaker, 2s and 4s; with the shared breaker, ~10ms for
+everything (reserve and the available count → 503 in ~10ms), except one probe request per 5s that
+takes 2s. Once Redis returns, the next probe closes it ("Redis circuit breaker closed").
+
+A dropped or skipped evict can leave a stale entry if Redis comes back with its data; the TTL bounds
+it. Covered by `CacheErrorHandlingConfigTest` (the real `RedisConfig` against a dead Redis port),
+`RedisCircuitBreakerTest`, and breaker tests in `RateLimiterTest` and `TicketHoldServiceTest`.

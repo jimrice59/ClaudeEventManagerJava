@@ -59,7 +59,11 @@ turns any `DataAccessException` into `ReservationsUnavailableException` (503 RES
 exceptions, because e.g. `QueryTimeoutException` also comes from Postgres. Note that an outage
 during an open connection surfaces as a *command timeout*, not a connection failure.
 `spring.data.redis.timeout`/`connect-timeout` are set to `2s` (`REDIS_TIMEOUT`,
-`REDIS_CONNECT_TIMEOUT`); Lettuce's 60s default stalled every request for a minute during an outage.
+`REDIS_CONNECT_TIMEOUT`); Lettuce's 60s default stalled every request for a minute during an outage. `redis(...)` also goes
+through the shared `RedisCircuitBreaker` (see redis-caching.md): after one connection failure or
+timeout from any Redis caller, it throws `ReservationsUnavailableException` immediately for
+`redis.circuit-breaker.open-duration` (5s) without calling Redis, so reservations still fail closed
+but don't make each request wait 2s.
 
 **Known gap:** if a hold expires during the milliseconds of a purchase's first transaction, another
 user could win a new hold on a ticket that's about to become `PAYING`; their later purchase gets a
@@ -73,8 +77,8 @@ user could win a new hold on a ticket that's about to become `PAYING`; their lat
 - after 20s, with no other activity, the ticket was available again;
 - 5 concurrent reserve-next calls on a 3-ticket event → 3 distinct tickets, 2× 409;
 - reserve → purchase → `SOLD` with the hold consumed;
-- Redis stopped → 503 in ~4s (the rate limiter, which fails open, and then the hold check, each wait out the 2s timeout).
+- Redis stopped → 503 in ~4s before the circuit breaker (the rate limiter, which fails open, and then the hold check, each waited out the 2s timeout); with it, ~10ms except for one 2s probe request per 5s.
 
 **Tests:** `TicketServiceTest` mocks `TicketHoldService`. `TicketHoldServiceTest` covers value
-parsing and key names. The Lua scripts need a real Redis (the test profile has none), so they're
+parsing, key names, and that an open circuit breaker fails closed without calling Redis. The Lua scripts need a real Redis (the test profile has none), so they're
 covered only by the live checks above.
