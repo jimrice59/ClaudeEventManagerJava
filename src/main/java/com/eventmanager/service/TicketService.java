@@ -86,7 +86,7 @@ public class TicketService {
 
     // Optional: absent in the test profile (Cassandra autoconfiguration excluded). Field-injected
     // with required = false for the same reason CassandraAsyncWriter's repositories are — see
-    // CLAUDE.md "Dependency injection". Backups here are synchronous and NOT routed through
+    // .claude/rules/dependency-injection.md. Backups here are synchronous and NOT routed through
     // CassandraAsyncWriter: the delete-event flow must know the backup succeeded before it is
     // safe to remove the tickets from Postgres, which a fire-and-forget @Async write can't guarantee.
     @Autowired(required = false)
@@ -104,7 +104,10 @@ public class TicketService {
         return toResponse(findTicketOrThrow(id), hold.orElse(null));
     }
 
-    /** Paginated list of AVAILABLE tickets for an event, ordered by ticket id. */
+    /**
+     * Paginated list of an event's tickets that are available to reserve — AVAILABLE in Postgres
+     * and not currently held in Redis — ordered by ticket id.
+     */
     @Transactional(readOnly = true)
     public PagedResponse<TicketResponse> getAvailableTickets(Long eventId, int page, int size) {
         log.debug("Fetching available tickets for event id={}, page={}, size={}", eventId, page, size);
@@ -120,8 +123,9 @@ public class TicketService {
     }
 
     /**
-     * Paginated list of every ticket owned by the authenticated caller, across all events,
-     * ordered by ticket id. Resolves the caller's user id from the JWT and delegates to the
+     * Paginated list of every ticket the authenticated caller holds in Redis (reported RESERVED,
+     * with holdExpiresAt) or owns in Postgres (PAYING/SOLD), across all events, ordered by ticket
+     * id. Resolves the caller's user id from the JWT and delegates to the
      * internal {@link #getTicketsByUserId(Long, int, int)} — the same public/private split
      * {@link #purchaseTicket(Long, String, String)} uses, so an admin-facing "tickets for an
      * arbitrary user id" variant could be added later without disturbing this one.
@@ -176,7 +180,7 @@ public class TicketService {
                 .build());
     }
 
-    /** Internal: paginated list of tickets for a given user id, regardless of status. */
+    /** Internal: paginated list of the tickets a given user id holds (Redis) or owns (Postgres). */
     private PagedResponse<TicketResponse> getTicketsByUserId(Long userId, int page, int size) {
         Pageable pageable = PageRequest.of(Math.max(page, 0), clampSize(size), Sort.by("id").ascending());
         // Owned in Postgres (PAYING/SOLD) plus held in Redis (still AVAILABLE, ownerless, in Postgres).
@@ -186,8 +190,9 @@ public class TicketService {
     }
 
     /**
-     * Live count of AVAILABLE tickets for an event, computed by querying Postgres (the primary
-     * datastore) directly — not a stored counter on {@code Event} (there is none; the event's own
+     * Live count of an event's tickets available to reserve: AVAILABLE in Postgres (the primary
+     * datastore, queried directly) minus those currently held in Redis — not a stored counter on
+     * {@code Event} (there is none; the event's own
      * {@code ticketsTotal} is a fixed capacity, not a live count). The result is cached in Redis
      * under {@code "availableTicketCounts"} with a short 5-second TTL (see {@code RedisConfig}) —
      * long enough to absorb a burst of reads without hitting Postgres each time, short enough that
@@ -211,10 +216,11 @@ public class TicketService {
     }
 
     /**
-     * Reserves a ticket for the authenticated caller. Requires the ticket to currently be
-     * AVAILABLE (else {@link IllegalArgumentException}); stamps it with the caller's user id
-     * (from the JWT, never client-supplied) and moves it to RESERVED. Same validation this
-     * transition has always had.
+     * Reserves a ticket for the authenticated caller (user id from the JWT, never
+     * client-supplied). Requires the ticket to be AVAILABLE in Postgres and not already held
+     * (else {@link IllegalArgumentException}); places a Redis hold that expires on its own after
+     * {@code ticket-reservation.hold-ttl}. Postgres is not written — the response reports
+     * RESERVED with holdExpiresAt. Redis's SET NX decides concurrent reserves of one ticket.
      */
     @Transactional(readOnly = true)
     public TicketResponse reserveTicket(Long id) {
@@ -342,8 +348,9 @@ public class TicketService {
      * Resolves the caller's user id from the JWT and delegates to the internal
      * {@link #purchaseTicket(Long, Long, String, String)}.
      * <p>
-     * This is a saga, not one transaction: {@link #beginPayment} commits RESERVED→PAYING in its
-     * own short transaction, then the (up to 120-second) gRPC call happens with no transaction
+     * This is a saga, not one transaction: {@link #beginPayment} commits the caller-held ticket
+     * from AVAILABLE to PAYING in its own short transaction (the Redis hold is deleted once that
+     * commits), then the (up to 120-second) gRPC call happens with no transaction
      * open at all, then {@link #completePayment} commits PAYING→SOLD/AVAILABLE in a second short
      * transaction. A single long-held {@code @Transactional} method spanning the whole call would
      * pin a HikariCP connection (and a row lock on this ticket) for the call's full duration —
@@ -383,10 +390,11 @@ public class TicketService {
     }
 
     /**
-     * Txn 1 of the purchase saga: validates (409 if already PAYING, else the same "RESERVED +
-     * ownership" check {@link #sell} has always enforced), stamps a paymentRequestId (the
-     * caller's if supplied, else a generated UUID — see {@code PurchaseTicketRequest}), and
-     * commits the RESERVED→PAYING transition. Returns the data the payment-service call needs,
+     * Txn 1 of the purchase saga, under a row lock: validates (409 if already PAYING; 400 if not
+     * AVAILABLE or the caller has no Redis hold on it, e.g. it expired; 403 if another user holds
+     * it), sets the ticket's owner to the caller, stamps a paymentRequestId (the caller's if
+     * supplied, else a generated UUID — see {@code PurchaseTicketRequest}), and commits the move to
+     * PAYING. The hold itself is deleted by the caller after this commits. Returns the data the payment-service call needs,
      * computed once here so {@code purchaseTicket} doesn't re-fetch the ticket before Txn 2.
      * <p>
      * Not {@code @Transactional}: it's invoked directly (self-invocation) from within the
@@ -465,7 +473,8 @@ public class TicketService {
      * {@link IllegalArgumentException}) and the caller's JWT-derived user id to match the
      * ticket's existing user id (else {@link AccessDeniedException}) — only the buyer may
      * cancel their own purchase. Moves the ticket back to AVAILABLE and clears its owner
-     * (the same as {@link #releaseTicket}), and records a CANCEL {@link TicketOperation}.
+     * (so it can be reserved and sold again), records a CANCEL {@link TicketOperation}, and
+     * deletes the ticket's row from the Cassandra {@code tickets} table after commit.
      */
     @Transactional
     public TicketResponse cancelTicket(Long id) {
@@ -483,11 +492,11 @@ public class TicketService {
     }
 
     /**
-     * Releases a reserved ticket back to AVAILABLE. Requires the ticket to currently be
-     * RESERVED (else {@link IllegalArgumentException}) and the caller's JWT-derived user id to
-     * match the ticket's existing user id (else {@link AccessDeniedException}) — only the user
-     * who reserved it may release it. {@code userId} is cleared back to {@code null}, matching
-     * the invariant that every AVAILABLE ticket has no owner.
+     * Releases the caller's reservation by deleting their Redis hold, so the ticket is available
+     * to reserve again; Postgres is not written (a held ticket was never anything but AVAILABLE
+     * there). Throws {@link IllegalArgumentException} if the ticket isn't held (or the hold already
+     * expired) and {@link AccessDeniedException} if another user holds it — only the holder may
+     * release it.
      */
     @Transactional(readOnly = true)
     public TicketResponse releaseTicket(Long id) {
@@ -586,9 +595,10 @@ public class TicketService {
 
     /**
      * Row-locked lookup (SELECT ... FOR UPDATE, held until the current transaction commits) for
-     * every read-check-write status transition. Without it, two concurrent calls on the same
+     * the Postgres status transitions — the purchase saga's two steps and cancel (reserve and
+     * release are Redis holds and don't use it). Without it, two concurrent calls on the same
      * ticket both read the old status, both pass the precondition check, and the last write
-     * silently wins — e.g. two concurrent purchases of one RESERVED ticket would both pass the
+     * silently wins — e.g. two concurrent purchases of one held ticket would both pass the
      * PAYING→409 guard in beginPayment and both charge the card. With it, the second caller blocks,
      * then reads the first caller's committed status and fails the check normally. Only used
      * inside a transaction (@Transactional, or the purchase saga's TransactionTemplate steps —
@@ -608,10 +618,11 @@ public class TicketService {
     }
 
     /**
-     * Creates {@code count} AVAILABLE tickets for a just-created event — one per unit of venue
-     * capacity. Called synchronously from EventService.createEvent, inside the same transaction,
-     * so ticket creation either commits with the event or rolls back with it. No Cassandra write:
-     * tickets are only backed up to Cassandra when their event is deleted.
+     * Creates {@code count} AVAILABLE tickets for a just-created event — one per unit of the
+     * event's {@code ticketsTotal}. Called synchronously from EventService.createEvent, inside the
+     * same transaction, so ticket creation either commits with the event or rolls back with it.
+     * No Cassandra write: a ticket only reaches Cassandra when it's sold (or archived by an event
+     * delete).
      */
     @Transactional
     public void createAvailableTickets(Event event, int count) {

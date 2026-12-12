@@ -118,7 +118,8 @@ public class EventService {
 
         // One AVAILABLE ticket per unit of the event's own ticketsTotal (validated above to be
         // <= venue capacity, so a partial house doesn't over-issue tickets), synchronously, in this
-        // same transaction — not in Cassandra (tickets are only backed up there on event deletion).
+        // same transaction — not in Cassandra (a ticket only reaches Cassandra once sold, or when
+        // archived by an event delete).
         ticketService.createAvailableTickets(savedEvent, savedEvent.getTicketsTotal());
 
         EventResponse saved = toResponse(savedEvent);
@@ -158,8 +159,8 @@ public class EventService {
     }
 
     /**
-     * Live count of AVAILABLE tickets for the event — queries Postgres (via
-     * {@link TicketService#getNumAvailableTickets}) rather than any stored counter, since
+     * Live count of the event's tickets available to reserve (AVAILABLE in Postgres minus those
+     * held in Redis, via {@link TicketService#getNumAvailableTickets}) rather than any stored counter, since
      * {@code ticketsTotal} is a fixed capacity, not a live count.
      */
     @Transactional(readOnly = true)
@@ -169,7 +170,8 @@ public class EventService {
     }
 
     /**
-     * Marks the event DELETING, backs up and deletes all of its tickets (and deletes the Postgres
+     * Marks the event DELETING, archives its SOLD tickets to Cassandra and deletes all of its
+     * tickets from Postgres (and deletes the Postgres
      * rows of any ticket operations logged against them — their Cassandra copies are left in
      * place), then removes the event itself from Postgres. All one transaction: if any step
      * fails, everything rolls back rather than leaving the event half-deleted. No

@@ -14,9 +14,10 @@ import java.time.Duration;
  * Bound from {@code ticket-reservation.*} in application.yml.
  *
  * <p>{@code maxRetries} ({@code TICKET_RESERVATION_MAX_RETRIES}, default 3): how many extra
- * attempts {@link TicketService#reserveAvailableTicket} makes when it finds no ticket to reserve
- * <em>only because</em> every remaining AVAILABLE ticket is row-locked by another in-flight
- * transaction — it never retries a truly sold-out event. {@code 0} disables retrying. Validated
+ * attempts {@link TicketService#reserveAvailableTicket} makes when it found unheld AVAILABLE
+ * candidates but <em>every one</em> was held by another caller before it could win it (Redis SET
+ * NX) — it never retries when there's no unheld AVAILABLE ticket at all (sold out, or everything
+ * left is held). {@code 0} disables retrying. Validated
  * at startup: a negative value fails fast rather than silently behaving like 0.
  */
 @Getter
