@@ -2,6 +2,7 @@
 paths:
   - "src/main/java/com/eventmanager/service/**"
   - "src/main/java/com/eventmanager/config/RedisConfig.java"
+  - "src/main/java/com/eventmanager/config/CacheErrorHandlingConfig.java"
 ---
 
 # Redis Caching
@@ -35,6 +36,22 @@ see payment-service-grpc.md) are **not** part of this `RedisCacheManager`/`@Cach
 all — like `RateLimiter`, they talk to Redis directly via `StringRedisTemplate` with ad-hoc keys
 and explicit per-key TTLs, not named caches registered on the `RedisCacheManager` builder below.
 
-Cache is configured in `RedisConfig` with JSON serialization (`GenericJackson2JsonRedisSerializer`) and a 1-hour TTL by default. Every cache with a non-default TTL (`"availableTicketCounts"` at 5 seconds; `"allEvents"` at 30 seconds; `"eventsByVenue"`, `"venuesByCity"`, `"performersByName"`, `"performersByGenre"` at 30 minutes) is built from that same default config via `.entryTtl(Duration)` and registered individually with `.withCacheConfiguration(name, config)` on the `RedisCacheManager` builder — `cacheDefaults(...)` only applies to caches with no such override (`"events"`, `"venues"`, `"performers"`, at 1 hour). `EventResponse`, `VenueDto`, `PerformerDto`, and `TicketResponse` all implement `Serializable` for this reason (the cached `Long` from `getNumAvailableTickets` and the cached `List<...>` results from the list endpoints need no such treatment — `List` and the DTOs it holds are already covered).
+Cache is configured in `RedisConfig` with JSON serialization (`GenericJackson2JsonRedisSerializer`) and a 1-hour TTL by default. Every cache with a non-default TTL (`"availableTicketCounts"` at 5 seconds; `"allEvents"` and `"eventSearch"` at 30 seconds; `"venuesByCity"`, `"performersByName"`, `"performersByGenre"` at 30 minutes) is built from that same default config via `.entryTtl(Duration)` and registered individually with `.withCacheConfiguration(name, config)` on the `RedisCacheManager` builder — `cacheDefaults(...)` only applies to caches with no such override (`"events"`, `"venues"`, `"performers"`, at 1 hour). `EventResponse`, `VenueDto`, `PerformerDto`, and `TicketResponse` all implement `Serializable` for this reason (the cached `Long` from `getNumAvailableTickets` and the cached `List<...>` results from the list endpoints need no such treatment — `List` and the DTOs it holds are already covered).
 
 **`GenericJackson2JsonRedisSerializer`'s own no-arg `ObjectMapper` cannot serialize `java.time.LocalDateTime`** — it has no `JavaTimeModule` registered, unlike the app-wide `ObjectMapper` Spring Boot auto-configures for the REST API (which gets JSR-310 support automatically via `spring-boot-starter-json`). Every DTO with a `LocalDateTime` field (`EventResponse.eventDate`/`createdAt`/`updatedAt`, `TicketResponse.eventDate`) would throw `SerializationException` on first cache write, surfacing as a 500 on `getEventById`/`getAllEvents`/etc. — and since caching is disabled in the test profile (`spring.cache.type: none`), this class of bug is invisible to `mvn test` and only reproduces against a real Redis. `RedisConfig.redisObjectMapper()` fixes this by building its own `ObjectMapper` that replicates what the no-arg serializer does internally (all-field visibility via `setVisibility(PropertyAccessor.ALL, ANY)`, plus `activateDefaultTyping(..., NON_FINAL, PROPERTY)` so cached JSON carries `@class` metadata and deserializes back to the right concrete DTO) and additionally registers `JavaTimeModule`, then passes that mapper to `new GenericJackson2JsonRedisSerializer(objectMapper)`.
+
+**Failure mode — fail open (cache only).** `CacheErrorHandlingConfig` (a `CachingConfigurer`) installs a
+`CacheErrorHandler` that logs a WARN and swallows every cache get/put/evict/clear error — e.g.
+`RedisConnectionFailureException` or a command timeout when Redis is down, or a
+`SerializationException`. A failed get counts as a miss, so the `@Cacheable` method runs and reads
+Postgres; a failed put/evict is dropped. Requests therefore keep working with Redis down, just
+uncached (before this, every `@Cacheable` method threw, and e.g. `GET /ui/events/{id}` returned
+`GlobalExceptionHandler` JSON instead of HTML). A refused connection fails fast, but if Redis hangs each cache call can still wait up to
+`spring.data.redis.timeout`/`connect-timeout` (2s) before falling back, so such an outage makes
+cached reads slower, not failed. A dropped evict can leave a stale
+entry if Redis comes back with its data; the TTL bounds it. This covers only Spring's cache
+abstraction: `TicketHoldService`, `RateLimiter` and `PaymentCacheService` use `StringRedisTemplate`
+directly and keep their own policies — reservation holds still **fail closed** with
+`ReservationsUnavailableException` (see reservation-holds.md), so `getNumAvailableTickets` (cached,
+but it also reads the holds) still reports reservations unavailable. Covered by
+`CacheErrorHandlingConfigTest`, which wires the real `RedisConfig` against a dead Redis port.
