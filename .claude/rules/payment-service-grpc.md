@@ -11,9 +11,9 @@ paths:
 
 This application is a gRPC **client** to an external payment service — see
 docs/payment-service-integration.md for the full design and ticket-status-state-machine.md for how
-this fits into the ticket state machine. There is no gRPC server in this project (a separate,
-unrelated discussion about exposing *this* service's own API over gRPC exists in
-docs/grpc-service-exposure.md — not implemented, different feature).
+this fits into the ticket state machine. Separately, this application also runs its *own* gRPC
+server (port 9091) exposing its API — the opposite direction and an unrelated feature; see
+grpc-api-server.md.
 
 ## Codegen
 
@@ -82,8 +82,10 @@ the only place that touches Cassandra repository types directly (see cassandra-d
 
 ## Testing
 
-Nothing under this path has its own dedicated unit test file — `PaymentServiceClient`/
-`PaymentCacheService`/`PaymentGrpcConfig` are exercised indirectly via `TicketServiceTest`'s mocked
-`PaymentServiceClient`/`PaymentCacheService` (see ticket-status-state-machine.md) and via
-`EventManagerApplicationTests` loading the full context. There is no integration test that actually
+`PaymentServiceClientTest` (3, Mockito) mocks the generated (final) `PaymentServiceBlockingStub`,
+which Mockito 5's inline mock maker allows: with `payment-service.enabled=false`, both methods
+return a simulated `APPROVED` and never touch the stub; enabled, `purchaseTicket` calls the stub and
+maps the proto response. `PaymentCacheService`/`PaymentGrpcConfig` have no dedicated test — they're
+exercised indirectly via `TicketServiceTest`'s mocked `PaymentServiceClient`/`PaymentCacheService`
+(see ticket-status-state-machine.md) and via `EventManagerApplicationTests` loading the full context. There is no integration test that actually
 calls a running payment service (none exists in this project's docker-compose stack either).

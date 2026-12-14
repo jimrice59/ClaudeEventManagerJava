@@ -25,10 +25,10 @@ Both `/v3/api-docs/**` and `/swagger-ui/**` are explicitly permitted in `Securit
 - Bean validation constraints (`@NotBlank`, `@Min`, `@DecimalMax`, etc.) translated to JSON Schema keywords
 
 **What the manual annotations add** (beyond what springdoc can infer):
-- `@Tag` on each controller — groups endpoints into named sections in Swagger UI (Authentication, Events, Venues, Performers)
+- `@Tag` on each controller — groups endpoints into named sections in Swagger UI (Authentication, Events, Tickets, Venues, Performers)
 - `@Operation(summary, description)` on each method — human-readable summary line and longer description including auth requirements and business rules (e.g. ticket count limits, deduplication behaviour for video URLs)
 - `@SecurityRequirement(name = "bearerAuth")` on write/admin endpoints — renders the lock icon in Swagger UI and wires to the `bearerAuth` scheme
-- `@ApiResponse` per status code — documents 400/401/403/404 error cases and what triggers them (e.g. "Would exceed venue capacity" for 400 on release tickets)
+- `@ApiResponse` per status code — documents 400/401/403/404 (and, for ticket endpoints, 409/502/503) error cases and what triggers them (e.g. "ticketsTotal exceeds venue capacity" for 400 on create event, or "Reservation store (Redis) unavailable" for 503 on reserve)
 - `@Parameter(description)` on path variables and query params — clarifies filter semantics (e.g. that `?name=` is a case-insensitive substring match while `?genre=` is an exact match)
 - `@Schema(description, example)` on every DTO field — populates the "Example Value" panel and "Try it out" form with realistic data
 

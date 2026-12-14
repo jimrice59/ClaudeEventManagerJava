@@ -156,7 +156,12 @@ test user inserted into H2 if missing) succeeding and resolving the correct call
 the real async dispatch); a `ROLE_ADMIN` JWT (same mechanism, second test user) succeeding on an
 admin-only RPC (`CreateVenue`, `DeletePerformer`) while the same call with a `ROLE_USER` token gets
 `PERMISSION_DENIED` and with no token gets `UNAUTHENTICATED`; a deliberately-blank required field
-on a `CreateVenueRequest` mapping to `INVALID_ARGUMENT` via `GrpcValidationSupport`; and a thrown
-`TicketPaymentInProgressException` arriving at the client as `FAILED_PRECONDITION`.
+on a `CreateVenueRequest` mapping to `INVALID_ARGUMENT` via `GrpcValidationSupport`; a thrown
+`TicketPaymentInProgressException` arriving at the client as `FAILED_PRECONDITION`;
+`ReserveAvailableTicket` succeeding with a token, rejected without one, and mapping
+`NoTicketsAvailableException` to `FAILED_PRECONDITION`; `GetMyTicketTransactions` omitting the
+idempotency token and rejecting an anonymous caller; and `ListEvents` passing all four filters
+through as one `EventSearchCriteria`, using `getAllEvents` when none is set, and rejecting a
+malformed `start` with `INVALID_ARGUMENT` (23 tests).
 
 `TicketMessage` has `optional string hold_expires_at = 13`: while a ticket is `RESERVED` (a Redis hold, see reservation-holds.md), when the hold expires, as ISO-8601 UTC.

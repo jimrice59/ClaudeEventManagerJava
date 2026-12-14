@@ -8,7 +8,7 @@ paths:
 
 ## Test profile
 
-`src/main/resources/application-test.yml` (activated by `@ActiveProfiles("test")`) swaps Postgres for H2 in-memory, sets `spring.cache.type: none` so Redis is not required, and excludes `CassandraAutoConfiguration`, `CassandraRepositoriesAutoConfiguration`, and `KafkaAutoConfiguration` so neither Cassandra nor Kafka is required during tests. It also disables the rate limiter (`rate-limit.enabled: false`, see rate-limiting.md) since no Redis broker runs there and `@AutoConfigureMockMvc` would otherwise route every `MockMvc` request through that filter.
+`src/main/resources/application-test.yml` (activated by `@ActiveProfiles("test")`) swaps Postgres for H2 in-memory, sets `spring.cache.type: none` so Redis is not required, and excludes `CassandraAutoConfiguration`, `CassandraRepositoriesAutoConfiguration`, and `KafkaAutoConfiguration` so neither Cassandra nor Kafka is required during tests. It also disables the rate limiter (`rate-limit.enabled: false`, see rate-limiting.md) since no Redis broker runs there and `@AutoConfigureMockMvc` would otherwise route every `MockMvc` request through that filter, and disables this app's own gRPC server (`grpc-api.enabled: false`) so `mvn test` never binds a real socket — `EventManagerApiGrpcTest` overrides it back to `true` (with `grpc-api.port=0`) for its own real-socket coverage.
 
 ## Test classes
 

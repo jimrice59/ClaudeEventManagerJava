@@ -103,9 +103,10 @@ AVAILABLE◄────────────────┘            hold 
   seconds stale. A ticket moving through `PAYING` is not `AVAILABLE`, so it's correctly excluded
   from this count for the whole duration of a purchase attempt, not just once it reaches `SOLD`.
 
-**`TicketServiceTest`** covers everything the table above describes, plus the pre-existing
-`getTicketById`/`getMyTickets`/`getNumAvailableTickets`/`getAvailableTickets`/`reserveTicket`/
-`releaseTicket`/`createAvailableTickets` coverage unchanged from before this feature.
+**`TicketServiceTest`** covers everything the table above describes, plus
+`getTicketById`/`getMyTickets`/`getNumAvailableTickets`/`getAvailableTickets`/`createAvailableTickets`.
+The reserve/release/reserve-next tests were rewritten for Redis holds — see the hold-coverage note in
+test-conventions.md.
 `backupAndDeleteAllForEvent` is covered by `backupAndDeleteAllForEvent_backsUpOnlySoldTicketsThenDeletesAllFromPostgres`
 (a mixed-status fixture — one `AVAILABLE`, one `SOLD` with a stamped `datePurchased` — asserting only
 the `SOLD` ticket reaches `ticketCassandraRepository.saveAll(...)`, with `datePurchased` carried onto
