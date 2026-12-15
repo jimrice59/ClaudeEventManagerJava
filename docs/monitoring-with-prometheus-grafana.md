@@ -90,29 +90,27 @@ Until the config is changed, pick one of:
 
 ## Set up Grafana
 
-### 1. Connect Grafana to Prometheus (once)
+Nothing to set up: Grafana is **provisioned** on every start from files in `monitoring/grafana/`,
+which `docker-compose.yml` mounts into the container.
 
-1. Open http://localhost:3000 and log in as `admin` / `admin`. Grafana asks for a new password;
-   you can skip it for local use.
-2. Go to **Connections → Data sources → Add data source → Prometheus**.
-3. Set **Prometheus server URL** to `http://prometheus:9090`.
+| File | Creates |
+|---|---|
+| `provisioning/datasources/prometheus.yml` | the **Prometheus** data source (`http://prometheus:9090`, uid `prometheus`, default) |
+| `provisioning/dashboards/dashboards.yml` | loads every JSON file in `dashboards/` into an **Event Manager** folder |
+| `dashboards/jvm-micrometer.json` | Grafana.com dashboard **4701**, JVM (Micrometer): request rate and latency, heap and non-heap memory, garbage collection, threads, CPU, Tomcat, log events |
+| `dashboards/spring-boot-system.json` | Grafana.com dashboard **11378**, Spring Boot System Monitor: a one-page summary of uptime, CPU, memory, request rate and errors, connection pool |
 
-   Use the container name, not `localhost`: Grafana runs in its own container, where `localhost`
-   is Grafana itself.
-4. Click **Save & test**. It should report that the data source is working.
-
-### 2. Import ready-made dashboards
-
-Go to **Dashboards → New → Import**, enter an ID, click **Load**, pick the Prometheus data source,
-and click **Import**.
-
-| ID | Dashboard | Shows |
-|---|---|---|
-| **4701** | JVM (Micrometer) | request rate and latency, heap and non-heap memory, garbage collection, threads, CPU, Tomcat, log events |
-| **11378** | Spring Boot statistics | a one-page summary: uptime, CPU, memory, request rate and errors, connection pool |
-
-Both dashboards have an **instance** selector at the top; choose `app:8080` (see the
+Open http://localhost:3000, log in as `admin` / `admin` (you can skip the new-password prompt for
+local use), and go to **Dashboards → Event Manager**. Both dashboards have an **instance**
+selector at the top; choose `app:8080` (see the
 [known issue](#known-issue-every-metric-is-collected-twice)).
+
+Because it's rebuilt on every start, the setup survives `docker compose down -v`. The provisioned
+data source and dashboards can't be saved from the UI. To change a dashboard, edit it, use
+**Export → Export as JSON**, replace the file in `monitoring/grafana/dashboards/`, and run
+`docker compose restart grafana`. To add one, drop its JSON file there. A dashboard downloaded from
+Grafana.com references `${DS_PROMETHEUS}`, so replace that with
+`{"type": "prometheus", "uid": "prometheus"}` and delete its `__inputs` block first.
 
 ## Useful queries
 

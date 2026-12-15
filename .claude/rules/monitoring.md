@@ -29,7 +29,7 @@ User-facing guide: docs/monitoring-with-prometheus-grafana.md (Grafana setup, ve
 
 Spring Boot 2.6+ disabled both contributors by default; they are explicitly re-enabled in `application.yml`.
 
-Scrape config is in `monitoring/prometheus.yml`. Grafana dashboard **4701** (JVM Micrometer) covers HTTP request rate/latency, JVM heap, GC, and Hikari pool usage.
+Scrape config is in `monitoring/prometheus.yml`. Grafana dashboard **4701** (JVM Micrometer) covers HTTP request rate/latency, JVM heap, GC, and Hikari pool usage. Grafana is provisioned from `monitoring/grafana/` (Prometheus data source with uid `prometheus`, plus dashboards **4701** JVM Micrometer and **11378** Spring Boot System Monitor in an "Event Manager" folder), so it needs no manual setup. Dashboard JSON lives in `monitoring/grafana/dashboards/`; UI edits aren't saved, so export the JSON and replace the file.
 
 `management.endpoint.health.probes.enabled: true` exposes `/actuator/health/liveness` and `/actuator/health/readiness` as dedicated Kubernetes probe endpoints. Liveness checks only that the JVM/application context is alive; readiness checks datastores. Using `/actuator/health` for liveness would restart pods whenever a database is unreachable, which is wrong.
 

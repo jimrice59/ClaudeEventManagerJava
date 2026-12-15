@@ -1,0 +1,11 @@
+# Loads every dashboard JSON in monitoring/grafana/dashboards/ (mounted at /var/lib/grafana/dashboards).
+# Edits made in the Grafana UI are not saved back to these files: export the JSON and replace the
+# file instead.
+apiVersion: 1
+providers:
+  - name: event-manager
+    folder: Event Manager
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards

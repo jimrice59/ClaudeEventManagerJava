@@ -9,6 +9,9 @@ keeps the older ones.
 
 ## 2026-12
 
+- **Grafana sets itself up.** The Prometheus data source and the JVM (4701) and Spring Boot (11378)
+  dashboards are provisioned from `monitoring/grafana/` on every start, replacing the manual
+  setup steps. See [Monitoring](design-document.md#monitoring).
 - **`scripts/verify.sh` verifies a change before it's committed**, running only the checks the
   changed files need (`--full` for everything, `--live` to rebuild and smoke-test the app
   container). A `.githooks/pre-commit` hook runs it, and the `verify` skill tells Claude when to
