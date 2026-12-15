@@ -127,7 +127,7 @@ docker run -p 8080:8080 -p 9091:9091 \
 ```
 
 The Dockerfile is a two-stage build:
-- **Build stage** (`maven:3.9-eclipse-temurin-21`): `pom.xml` is copied first and `dependency:go-offline` is run as a separate layer, so Maven dependencies are cached between builds and only re-downloaded when `pom.xml` changes. `dependency:go-offline` only pre-fetches declared `<dependencies>`, not plugin-execution artifacts — `protobuf-maven-plugin`'s native protoc/protoc-gen-grpc-java binaries are still fetched during the actual build step, so the image build needs network access even with a warm dependency cache.
+- **Build stage** (`maven:3.9-eclipse-temurin-21`): `pom.xml` and `.mvn/` (whose `jvm.config` carries the `jdk.compiler` flags Error Prone needs) are copied first and `dependency:go-offline` is run as a separate layer, so Maven dependencies are cached between builds and only re-downloaded when `pom.xml` changes. `dependency:go-offline` only pre-fetches declared `<dependencies>`, not plugin-execution artifacts — `protobuf-maven-plugin`'s native protoc/protoc-gen-grpc-java binaries are still fetched during the actual build step, so the image build needs network access even with a warm dependency cache.
 - **Runtime stage** (`eclipse-temurin:21-jre-alpine`): copies only the packaged jar into a minimal Alpine JRE image. No JDK, no Maven, no source in the final image.
 
 `.dockerignore` excludes `target/`, `.git/`, `.claude/`, `*.md`, and `dump.rdb`. `EXPOSE 8080 9091` covers both the REST API/web UI and this app's own gRPC server.

@@ -170,6 +170,15 @@ if changed '^(docker-compose\.yml|Dockerfile|monitoring/|\.env)'; then
     skip "Docker: compose file" "docker not running"
   fi
 fi
+# The image builds with its own Maven inside Docker, so files it doesn't COPY (e.g. .mvn/) break it
+# even when the local build passes. Builds the image only; the running container is untouched.
+if changed '^(Dockerfile|\.dockerignore|pom\.xml|\.mvn/)'; then
+  if docker_ok; then
+    run_check "Docker: app image builds" docker-build docker compose build app
+  else
+    skip "Docker: app image build" "docker not running"
+  fi
+fi
 
 # --- k6 load-test scripts (parse and evaluate options; no traffic) --------------------------------
 if changed '^loadtest/k6/'; then

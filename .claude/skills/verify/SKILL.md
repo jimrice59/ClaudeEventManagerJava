@@ -32,6 +32,7 @@ What the default run does per changed file type:
 | `client/**` | `mvn verify` in `client/` |
 | `frontend/**` | `npm run lint`, `npm run build` (includes `tsc`) |
 | `docker-compose.yml`, `Dockerfile`, `monitoring/` | `docker compose config -q` |
+| `Dockerfile`, `.dockerignore`, `pom.xml`, `.mvn/` | `docker compose build app` (builds the image only; the running container is untouched) |
 | `loadtest/k6/**` | `k6 inspect` on each script |
 
 Affected tests are `<Class>Test`, `<Class>IntegrationTest`, every test whose source mentions the
