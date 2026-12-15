@@ -15,3 +15,6 @@ certs/*.p12
 
 # App log files written by the docker-compose app container (LOGGING_FILE_NAME)
 logs/
+
+# scripts/verify.sh logs
+.verify-logs/

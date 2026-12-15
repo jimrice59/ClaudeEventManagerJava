@@ -9,6 +9,10 @@ keeps the older ones.
 
 ## 2026-12
 
+- **`scripts/verify.sh` verifies a change before it's committed**, running only the checks the
+  changed files need (`--full` for everything, `--live` to rebuild and smoke-test the app
+  container). A `.githooks/pre-commit` hook runs it, and the `verify` skill tells Claude when to
+  run it. See [Build & Run Commands](design-document.md#build--run-commands).
 - **Redis outages no longer break reads or stall requests.** Cache errors become cache misses that
   read Postgres, and one shared `RedisCircuitBreaker` skips Redis for 5 s after a connection failure
   or timeout, for the cache, the rate limiter, and reservation holds. Reservations still fail closed

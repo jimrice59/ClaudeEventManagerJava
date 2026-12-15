@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Runs scripts/verify.sh before every commit. Enable once per clone:
+#   git config core.hooksPath .githooks
+# Skip in an emergency with `git commit --no-verify`.
+#
+# Note: verify.sh checks the working tree (staged and unstaged changes), not only the staged
+# snapshot, so unstaged edits can make the commit fail too.
+exec "$(git rev-parse --show-toplevel)/scripts/verify.sh"

@@ -1,0 +1,25 @@
+# Extra test classes for changed main classes, used by scripts/verify.sh.
+#
+# verify.sh already runs <Class>Test, <Class>IntegrationTest, and every test whose source mentions
+# the changed class by name. List here only tests that cover a class indirectly (through the Spring
+# context, a filter chain, a real gRPC channel, ...).
+#
+# Format: <class name or shell pattern>: <test class> [<test class> ...]
+
+SecurityConfig:            EventControllerTest PerformerControllerTest TicketControllerTest
+DevSecurityConfig:         EventManagerApplicationTests
+AuthorizationServerConfig: EventManagerApplicationTests PerformerControllerTest
+JwtAuthenticationFilter:   PerformerControllerTest TicketControllerTest
+JwtTokenProvider:          PerformerControllerTest TicketControllerTest EventManagerApiGrpcTest
+GlobalExceptionHandler:    EventControllerTest PerformerControllerTest TicketControllerTest
+*GrpcServiceImpl:          EventManagerApiGrpcTest
+Grpc*:                     EventManagerApiGrpcTest
+JwtServerInterceptor:      EventManagerApiGrpcTest
+EventSpecifications:       EventSearchIntegrationTest
+EventRepository:           EventSearchIntegrationTest
+TicketRepository:          TicketCreationIntegrationTest TicketServiceTest
+RateLimit*:                RateLimiterTest
+CircuitBreakingCache:      RedisCircuitBreakerTest CacheErrorHandlingConfigTest
+RedisConfig:               CacheErrorHandlingConfigTest
+*Config:                   EventManagerApplicationTests
+*Properties:               EventManagerApplicationTests

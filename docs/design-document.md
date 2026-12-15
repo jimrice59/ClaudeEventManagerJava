@@ -86,6 +86,13 @@ JAVA_HOME=... $MVN compile
 # `test` and `package` don't check formatting.
 JAVA_HOME=... $MVN spotless:apply
 
+# Verify a change before committing: runs only the checks the changed files need (formatting,
+# compile + Error Prone with zero warnings, affected tests + ArchitectureTest, client/, frontend
+# lint/build, compose config, k6 inspect). --full runs everything; --live also rebuilds the app
+# container and runs the k6 smoke test. Logs: .verify-logs/. The .githooks/pre-commit hook runs
+# it too (enable per clone: git config core.hooksPath .githooks).
+scripts/verify.sh [--full] [--live]
+
 # Run application locally (against docker compose infrastructure only)
 JAVA_HOME=... $MVN spring-boot:run
 

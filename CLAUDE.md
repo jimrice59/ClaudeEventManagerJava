@@ -19,9 +19,11 @@ scoped to; files with no frontmatter are global.
   covering the changed code. Also update the OpenAPI `@Operation` text and Javadoc on the changed
   endpoints and methods. Notable changes also get an entry in `docs/recent-changes.md` (under the
   current month, newest month at the top); it keeps only the last three months, so delete older months when adding one.
-- **Verify before committing:** run `mvn spotless:apply` (and in `client/` if it changed), then
-  `mvn -q compile` (Java 21; see build-and-run.md), plus `mvn test -Dtest=<Class>` for anything
-  that changes behavior.
+- **Verify before committing:** after any change that could introduce a bug, run the `verify`
+  skill (`scripts/verify.sh`; `--full` for security, transactions, ticket state, payment or
+  `pom.xml` changes). Fix every failure before committing; never weaken a test to pass. The
+  `.githooks/pre-commit` hook runs the same script (enable per clone with
+  `git config core.hooksPath .githooks`).
 
 ## Where conventions live
 
