@@ -16,5 +16,5 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "edge-metrics")
 public class EdgeMetricsProperties {
 
-    private boolean enabled = true;
+  private boolean enabled = true;
 }

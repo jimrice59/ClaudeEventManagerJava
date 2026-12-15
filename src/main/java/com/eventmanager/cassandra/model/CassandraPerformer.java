@@ -1,11 +1,10 @@
 package com.eventmanager.cassandra.model;
 
+import java.util.Set;
 import lombok.*;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.cassandra.core.mapping.Column;
 import org.springframework.data.cassandra.core.mapping.Table;
-
-import java.util.Set;
 
 @Table("performers")
 @Getter
@@ -15,18 +14,17 @@ import java.util.Set;
 @Builder
 public class CassandraPerformer {
 
-    @Id
-    private Long id;
+  @Id private Long id;
 
-    @Column("name")
-    private String name;
+  @Column("name")
+  private String name;
 
-    @Column("genre")
-    private String genre;
+  @Column("genre")
+  private String genre;
 
-    @Column("bio")
-    private String bio;
+  @Column("bio")
+  private String bio;
 
-    @Column("video_urls")
-    private Set<String> videoUrls;
+  @Column("video_urls")
+  private Set<String> videoUrls;
 }

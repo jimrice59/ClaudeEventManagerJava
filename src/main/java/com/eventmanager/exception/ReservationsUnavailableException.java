@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
 public class ReservationsUnavailableException extends RuntimeException {
 
-    public ReservationsUnavailableException(Throwable cause) {
-        super("Ticket reservations are temporarily unavailable; please try again shortly", cause);
-    }
+  public ReservationsUnavailableException(Throwable cause) {
+    super("Ticket reservations are temporarily unavailable; please try again shortly", cause);
+  }
 }

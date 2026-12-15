@@ -9,8 +9,10 @@ import org.hibernate.validator.constraints.URL;
 @Schema(description = "Video URL to add to or remove from a performer")
 public class VideoRequest {
 
-    @NotBlank
-    @URL
-    @Schema(description = "Publicly accessible video URL", example = "https://example.com/concert.mp4")
-    private String url;
+  @NotBlank
+  @URL
+  @Schema(
+      description = "Publicly accessible video URL",
+      example = "https://example.com/concert.mp4")
+  private String url;
 }

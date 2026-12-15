@@ -23,33 +23,45 @@ import org.springframework.web.bind.annotation.*;
 @Tag(name = "Authentication", description = "Register and obtain JWT tokens")
 public class AuthController {
 
-    private final AuthService authService;
+  private final AuthService authService;
 
-    @Operation(summary = "Register a new user",
-               description = "Creates a ROLE_USER account. To obtain ROLE_ADMIN, update the role column in the database after registration.")
-    @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "Registration successful; returns JWT",
-                    content = @Content(schema = @Schema(implementation = AuthResponse.class))),
-            @ApiResponse(responseCode = "400", description = "Validation error, or username/email already taken",
-                    content = @Content)
-    })
-    @PostMapping("/register")
-    public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request) {
-        log.debug("Received registration request for username='{}'", request.getUsername());
-        return ResponseEntity.ok(authService.register(request));
-    }
+  @Operation(
+      summary = "Register a new user",
+      description =
+          "Creates a ROLE_USER account. To obtain ROLE_ADMIN, update the role column in the database after registration.")
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "Registration successful; returns JWT",
+        content = @Content(schema = @Schema(implementation = AuthResponse.class))),
+    @ApiResponse(
+        responseCode = "400",
+        description = "Validation error, or username/email already taken",
+        content = @Content)
+  })
+  @PostMapping("/register")
+  public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request) {
+    log.debug("Received registration request for username='{}'", request.getUsername());
+    return ResponseEntity.ok(authService.register(request));
+  }
 
-    @Operation(summary = "Login and obtain JWT",
-               description = "Authenticates with username and password; returns a signed JWT valid for 30 minutes by default (jwt.expiration-ms / JWT_EXPIRATION_MS).")
-    @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "Login successful; returns JWT",
-                    content = @Content(schema = @Schema(implementation = AuthResponse.class))),
-            @ApiResponse(responseCode = "401", description = "Invalid username or password",
-                    content = @Content)
-    })
-    @PostMapping("/login")
-    public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
-        log.debug("Received login request for username='{}'", request.getUsername());
-        return ResponseEntity.ok(authService.login(request));
-    }
+  @Operation(
+      summary = "Login and obtain JWT",
+      description =
+          "Authenticates with username and password; returns a signed JWT valid for 30 minutes by default (jwt.expiration-ms / JWT_EXPIRATION_MS).")
+  @ApiResponses({
+    @ApiResponse(
+        responseCode = "200",
+        description = "Login successful; returns JWT",
+        content = @Content(schema = @Schema(implementation = AuthResponse.class))),
+    @ApiResponse(
+        responseCode = "401",
+        description = "Invalid username or password",
+        content = @Content)
+  })
+  @PostMapping("/login")
+  public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
+    log.debug("Received login request for username='{}'", request.getUsername());
+    return ResponseEntity.ok(authService.login(request));
+  }
 }

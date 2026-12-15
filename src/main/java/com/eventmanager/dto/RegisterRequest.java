@@ -10,18 +10,18 @@ import lombok.Data;
 @Schema(description = "New user registration payload")
 public class RegisterRequest {
 
-    @NotBlank
-    @Size(min = 3, max = 50)
-    @Schema(description = "Unique username, 3–50 characters", example = "johndoe")
-    private String username;
+  @NotBlank
+  @Size(min = 3, max = 50)
+  @Schema(description = "Unique username, 3–50 characters", example = "johndoe")
+  private String username;
 
-    @Email
-    @NotBlank
-    @Schema(description = "Unique email address", example = "john@example.com")
-    private String email;
+  @Email
+  @NotBlank
+  @Schema(description = "Unique email address", example = "john@example.com")
+  private String email;
 
-    @NotBlank
-    @Size(min = 8, max = 100)
-    @Schema(description = "Password, 8–100 characters", example = "secret123")
-    private String password;
+  @NotBlank
+  @Size(min = 8, max = 100)
+  @Schema(description = "Password, 8–100 characters", example = "secret123")
+  private String password;
 }

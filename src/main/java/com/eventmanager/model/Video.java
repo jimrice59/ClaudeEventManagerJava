@@ -13,11 +13,11 @@ import lombok.*;
 @Builder
 public class Video {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
+  @Id
+  @GeneratedValue(strategy = GenerationType.IDENTITY)
+  private Long id;
 
-    @NotBlank
-    @Column(nullable = false, unique = true)
-    private String url;
+  @NotBlank
+  @Column(nullable = false, unique = true)
+  private String url;
 }

@@ -13,22 +13,17 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class VenueDto {
 
-    private Long id;
+  private Long id;
 
-    @NotBlank
-    private String name;
+  @NotBlank private String name;
 
-    @NotBlank
-    private String address;
+  @NotBlank private String address;
 
-    @NotBlank
-    private String city;
+  @NotBlank private String city;
 
-    @NotBlank
-    private String state;
+  @NotBlank private String state;
 
-    private String zipCode;
+  private String zipCode;
 
-    @Positive
-    private Integer capacity;
+  @Positive private Integer capacity;
 }

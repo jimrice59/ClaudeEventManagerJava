@@ -14,30 +14,30 @@ import lombok.*;
 @Builder
 public class Venue {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
+  @Id
+  @GeneratedValue(strategy = GenerationType.IDENTITY)
+  private Long id;
 
-    @NotBlank
-    @Column(nullable = false)
-    private String name;
+  @NotBlank
+  @Column(nullable = false)
+  private String name;
 
-    @NotBlank
-    @Column(nullable = false)
-    private String address;
+  @NotBlank
+  @Column(nullable = false)
+  private String address;
 
-    @NotBlank
-    @Column(nullable = false, length = 100)
-    private String city;
+  @NotBlank
+  @Column(nullable = false, length = 100)
+  private String city;
 
-    @NotBlank
-    @Column(nullable = false, length = 50)
-    private String state;
+  @NotBlank
+  @Column(nullable = false, length = 50)
+  private String state;
 
-    @Column(length = 20)
-    private String zipCode;
+  @Column(length = 20)
+  private String zipCode;
 
-    @Positive
-    @Column(nullable = false)
-    private Integer capacity;
+  @Positive
+  @Column(nullable = false)
+  private Integer capacity;
 }

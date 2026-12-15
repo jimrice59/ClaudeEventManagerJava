@@ -1,11 +1,10 @@
 package com.eventmanager.cassandra.model;
 
+import java.time.LocalDateTime;
 import lombok.*;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.cassandra.core.mapping.Column;
 import org.springframework.data.cassandra.core.mapping.Table;
-
-import java.time.LocalDateTime;
 
 /**
  * Cassandra copy of a currently sold {@link com.eventmanager.model.Ticket}. Inserted when a ticket
@@ -23,21 +22,20 @@ import java.time.LocalDateTime;
 @Builder
 public class CassandraTicket {
 
-    @Id
-    private Long id;
+  @Id private Long id;
 
-    @Column("event_id")
-    private Long eventId;
+  @Column("event_id")
+  private Long eventId;
 
-    @Column("description")
-    private String description;
+  @Column("description")
+  private String description;
 
-    @Column("status")
-    private String status;
+  @Column("status")
+  private String status;
 
-    @Column("user_id")
-    private Long userId;
+  @Column("user_id")
+  private Long userId;
 
-    @Column("date_purchased")
-    private LocalDateTime datePurchased;
+  @Column("date_purchased")
+  private LocalDateTime datePurchased;
 }

@@ -14,13 +14,12 @@ import org.springframework.security.web.SecurityFilterChain;
 @Profile("dev")
 public class DevSecurityConfig {
 
-    @Bean
-    @Order(0)
-    public SecurityFilterChain devFilterChain(HttpSecurity http) throws Exception {
-        http
-            .securityMatcher("/**")
-            .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
-            .csrf(AbstractHttpConfigurer::disable);
-        return http.build();
-    }
+  @Bean
+  @Order(0)
+  public SecurityFilterChain devFilterChain(HttpSecurity http) throws Exception {
+    http.securityMatcher("/**")
+        .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+        .csrf(AbstractHttpConfigurer::disable);
+    return http.build();
+  }
 }

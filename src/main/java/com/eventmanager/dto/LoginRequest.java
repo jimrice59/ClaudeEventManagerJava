@@ -8,11 +8,11 @@ import lombok.Data;
 @Schema(description = "Login credentials")
 public class LoginRequest {
 
-    @NotBlank
-    @Schema(example = "johndoe")
-    private String username;
+  @NotBlank
+  @Schema(example = "johndoe")
+  private String username;
 
-    @NotBlank
-    @Schema(example = "secret123")
-    private String password;
+  @NotBlank
+  @Schema(example = "secret123")
+  private String password;
 }

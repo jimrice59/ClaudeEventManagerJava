@@ -1,12 +1,11 @@
 package com.eventmanager.client.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import java.util.Set;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-
-import java.util.Set;
 
 @Data
 @Builder
@@ -14,14 +13,13 @@ import java.util.Set;
 @AllArgsConstructor
 public class PerformerDto {
 
-    private Long id;
+  private Long id;
 
-    @NotBlank
-    private String name;
+  @NotBlank private String name;
 
-    private String genre;
+  private String genre;
 
-    private String bio;
+  private String bio;
 
-    private Set<String> videoUrls;
+  private Set<String> videoUrls;
 }

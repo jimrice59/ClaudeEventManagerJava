@@ -1,13 +1,12 @@
 package com.eventmanager.config;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
-
-import java.util.List;
-
-import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Guards application.yml's nesting. A top-level block inserted in the middle of the {@code spring:}
@@ -17,24 +16,26 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class ApplicationYamlStructureTest {
 
-    @Test
-    void springSectionsAreNestedUnderSpring() throws Exception {
-        List<PropertySource<?>> sources = new YamlPropertySourceLoader()
-                .load("application.yml", new ClassPathResource("application.yml"));
-        PropertySource<?> yml = sources.get(0);
+  @Test
+  void springSectionsAreNestedUnderSpring() throws Exception {
+    List<PropertySource<?>> sources =
+        new YamlPropertySourceLoader()
+            .load("application.yml", new ClassPathResource("application.yml"));
+    PropertySource<?> yml = sources.get(0);
 
-        for (String key : List.of(
-                "spring.datasource.url",
-                "spring.data.redis.host",
-                "spring.cassandra.schema-action",
-                "spring.cache.type",
-                "spring.kafka.bootstrap-servers",
-                "spring.kafka.producer.value-serializer",
-                "spring.kafka.consumer.value-deserializer",
-                "spring.kafka.listener.ack-mode",
-                "cassandra-schema-check.enabled")) {
-            assertThat(yml.getProperty(key)).as(key).isNotNull();
-        }
-        assertThat(yml.getProperty("cassandra-schema-check.kafka.bootstrap-servers")).isNull();
+    for (String key :
+        List.of(
+            "spring.datasource.url",
+            "spring.data.redis.host",
+            "spring.cassandra.schema-action",
+            "spring.cache.type",
+            "spring.kafka.bootstrap-servers",
+            "spring.kafka.producer.value-serializer",
+            "spring.kafka.consumer.value-deserializer",
+            "spring.kafka.listener.ack-mode",
+            "cassandra-schema-check.enabled")) {
+      assertThat(yml.getProperty(key)).as(key).isNotNull();
     }
+    assertThat(yml.getProperty("cassandra-schema-check.kafka.bootstrap-servers")).isNull();
+  }
 }

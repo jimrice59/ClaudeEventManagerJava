@@ -12,7 +12,7 @@ import org.springframework.scheduling.annotation.EnableAsync;
 @EnableJpaRepositories(basePackages = "com.eventmanager.repository")
 public class EventManagerApplication {
 
-    public static void main(String[] args) {
-        SpringApplication.run(EventManagerApplication.class, args);
-    }
+  public static void main(String[] args) {
+    SpringApplication.run(EventManagerApplication.class, args);
+  }
 }

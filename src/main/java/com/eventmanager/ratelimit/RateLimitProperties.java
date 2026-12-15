@@ -1,11 +1,10 @@
 package com.eventmanager.ratelimit;
 
+import java.time.Duration;
 import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
-
-import java.time.Duration;
 
 /**
  * Bound from {@code rate-limit.*} in application.yml (overridable via {@code RATE_LIMIT_ENABLED},
@@ -18,7 +17,7 @@ import java.time.Duration;
 @ConfigurationProperties(prefix = "rate-limit")
 public class RateLimitProperties {
 
-    private boolean enabled = true;
-    private Duration windowDuration = Duration.ofSeconds(1);
-    private int maxRequests = 1000;
+  private boolean enabled = true;
+  private Duration windowDuration = Duration.ofSeconds(1);
+  private int maxRequests = 1000;
 }

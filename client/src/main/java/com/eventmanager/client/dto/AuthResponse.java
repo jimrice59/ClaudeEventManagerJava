@@ -10,10 +10,9 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class AuthResponse {
-    private String token;
-    @Builder.Default
-    private String type = "Bearer";
-    private String username;
-    private String email;
-    private String role;
+  private String token;
+  @Builder.Default private String type = "Bearer";
+  private String username;
+  private String email;
+  private String role;
 }

@@ -6,35 +6,31 @@ import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import lombok.Data;
-
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Set;
+import lombok.Data;
 
 @Data
 public class EventRequest {
 
-    @NotBlank
-    private String name;
+  @NotBlank private String name;
 
-    private String description;
+  private String description;
 
-    @NotNull
-    private LocalDateTime eventDate;
+  @NotNull private LocalDateTime eventDate;
 
-    @NotNull
-    @DecimalMin("0.00")
-    @DecimalMax("10000.00")
-    @Digits(integer = 5, fraction = 2)
-    private BigDecimal ticketPrice;
+  @NotNull
+  @DecimalMin("0.00")
+  @DecimalMax("10000.00")
+  @Digits(integer = 5, fraction = 2)
+  private BigDecimal ticketPrice;
 
-    @NotNull
-    @Min(0)
-    private Integer ticketsTotal;
+  @NotNull
+  @Min(0)
+  private Integer ticketsTotal;
 
-    @NotNull
-    private Long venueId;
+  @NotNull private Long venueId;
 
-    private Set<Long> performerIds;
+  private Set<Long> performerIds;
 }

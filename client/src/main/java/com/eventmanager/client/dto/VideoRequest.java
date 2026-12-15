@@ -7,7 +7,5 @@ import org.hibernate.validator.constraints.URL;
 @Data
 public class VideoRequest {
 
-    @NotBlank
-    @URL
-    private String url;
+  @NotBlank @URL private String url;
 }
