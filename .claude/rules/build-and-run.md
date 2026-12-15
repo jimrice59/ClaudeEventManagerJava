@@ -46,6 +46,8 @@ docker compose --profile traefik up -d
 # from src/main/proto/payment_service.proto (see payment-service-grpc.md). The first build on a
 # machine needs network access: os-maven-plugin + protobuf-maven-plugin download a native
 # protoc/protoc-gen-grpc-java binary from Maven Central for the host's OS/arch classifier.
+# Error Prone also runs here (compile-time bug checks: ERROR fails the build, WARNING is printed;
+# `-q` hides the warnings). It relies on the jdk.compiler flags in .mvn/jvm.config.
 JAVA_HOME=... $MVN compile
 
 # Format Java sources (google-java-format via Spotless; run in client/ too). `spotless:check`

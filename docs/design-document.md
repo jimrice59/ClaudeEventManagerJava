@@ -39,6 +39,9 @@ reference.
 - **Java code is formatted by google-java-format** through Spotless, in both the app and the
   `client/` build: `mvn spotless:apply` formats, and `mvn verify` fails on unformatted code. See
   [Build & Run Commands](#build--run-commands).
+- **Error Prone runs on every compile** (app and `client/`). Its ERROR-level checks fail the
+  build; WARNING-level ones are only printed. It needs the `jdk.compiler` exports in
+  `.mvn/jvm.config`, which Maven reads automatically.
 
 ## Table of Contents
 

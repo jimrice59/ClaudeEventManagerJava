@@ -13,6 +13,13 @@ via Spotless. Don't hand-format. Run `mvn spotless:apply` (also in `client/`) be
 `mvn verify` fails on unformatted code. The one-time reformat commit is listed in
 `.git-blame-ignore-revs`.
 
+**Error Prone checks every compile** (`-Xplugin:ErrorProne` in the compiler plugin, both builds).
+ERROR-level findings fail the build; don't silence them, fix them. Don't add new WARNING-level
+findings either (`mvn compile` without `-q` prints them). Suppress a false positive with
+`@SuppressWarnings("CheckName")` on the narrowest element, with a comment saying why. Generated
+protobuf/gRPC code is excluded. The `--add-exports`/`--add-opens` lines in `.mvn/jvm.config`
+(and `client/.mvn/jvm.config`) are required for it to run on JDK 21; don't remove them.
+
 **Lombok, not hand-written boilerplate**
 - JPA entities (`model/`) use `@Getter`/`@Setter`, **never `@Data`**. `@Data`'s
   `equals`/`hashCode`/`toString` would walk lazy associations.
