@@ -1,29 +1,11 @@
 # Event Manager — Recent Changes
 
-Notable changes from the last three months, newest month last. Each entry links to the section of
+Notable changes from the last three months, newest month first. Each entry links to the section of
 the [design document](design-document.md) that describes the current behavior in full.
 
-**Keep it to three months:** when adding an entry, delete any month older than three months. Git
-history (`git log -- docs/recent-changes.md`) keeps the older ones.
-
-## 2026-11 (API changes)
-
-- `GET /api/v1/events` filters (`venueId`, new `performerId`, `start`, `end`) now **combine with
-  AND**, a lone `start` or `end` works on its own, and every event list is ordered by event date.
-  gRPC `ListEvents` gained the same fields. See [API endpoints](design-document.md#api-endpoints).
-- New `POST /api/v1/events/{id}/tickets/reserve` (gRPC `ReserveAvailableTicket`) reserves the next
-  available ticket without choosing one. See [Ticket status state machine](design-document.md#ticket-status-state-machine).
-- Concurrent reserves, or purchases, of one ticket now succeed exactly once; previously all of
-  them could succeed, which for purchases meant multiple charges. Purchases and cancels row-lock
-  the ticket in Postgres; reserves are decided by Redis `SET NX` (see the holds item below).
-- Malformed query/path values (`?start=June-1st`, `/events/abc`) return **400** instead of 500, and
-  `start` after `end` returns 400. See [Exception handling](design-document.md#exception-handling).
-- **Reservations are now Redis holds that expire on their own** (default 10 minutes). A held ticket
-  stays `AVAILABLE` in Postgres. `GET /api/v1/tickets/{id}` checks Redis first and reports
-  `RESERVED` with `holdExpiresAt`, and Redis outages return 503. See
-  [Reservation holds (Redis)](design-document.md#reservation-holds-redis).
-- `PAYMENT_SERVICE_ENABLED=false` simulates approved payments (the docker-compose default). See
-  [Payment service integration](design-document.md#payment-service-integration-grpc-client).
+**Keep it to three months:** add each new month at the top, and when adding an entry, delete any
+month older than three months from the bottom. Git history (`git log -- docs/recent-changes.md`)
+keeps the older ones.
 
 ## 2026-12
 
@@ -45,3 +27,22 @@ history (`git log -- docs/recent-changes.md`) keeps the older ones.
   `.mvn/jvm.config`, which Maven reads automatically.
 - **ArchUnit tests enforce the layering** (`ArchitectureTest`, run by `mvn test`): REST, web UI
   and gRPC go through services, which alone use the repositories.
+
+## 2026-11 (API changes)
+
+- `GET /api/v1/events` filters (`venueId`, new `performerId`, `start`, `end`) now **combine with
+  AND**, a lone `start` or `end` works on its own, and every event list is ordered by event date.
+  gRPC `ListEvents` gained the same fields. See [API endpoints](design-document.md#api-endpoints).
+- New `POST /api/v1/events/{id}/tickets/reserve` (gRPC `ReserveAvailableTicket`) reserves the next
+  available ticket without choosing one. See [Ticket status state machine](design-document.md#ticket-status-state-machine).
+- Concurrent reserves, or purchases, of one ticket now succeed exactly once; previously all of
+  them could succeed, which for purchases meant multiple charges. Purchases and cancels row-lock
+  the ticket in Postgres; reserves are decided by Redis `SET NX` (see the holds item below).
+- Malformed query/path values (`?start=June-1st`, `/events/abc`) return **400** instead of 500, and
+  `start` after `end` returns 400. See [Exception handling](design-document.md#exception-handling).
+- **Reservations are now Redis holds that expire on their own** (default 10 minutes). A held ticket
+  stays `AVAILABLE` in Postgres. `GET /api/v1/tickets/{id}` checks Redis first and reports
+  `RESERVED` with `holdExpiresAt`, and Redis outages return 503. See
+  [Reservation holds (Redis)](design-document.md#reservation-holds-redis).
+- `PAYMENT_SERVICE_ENABLED=false` simulates approved payments (the docker-compose default). See
+  [Payment service integration](design-document.md#payment-service-integration-grpc-client).

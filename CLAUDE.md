@@ -18,7 +18,7 @@ scoped to; files with no frontmatter are global.
   `.claude/rules/architecture-overview.md`, `docs/design-document.md`, and the scoped rule
   covering the changed code. Also update the OpenAPI `@Operation` text and Javadoc on the changed
   endpoints and methods. Notable changes also get an entry in `docs/recent-changes.md` (under the
-  current month); it keeps only the last three months, so delete older months when adding one.
+  current month, newest month at the top); it keeps only the last three months, so delete older months when adding one.
 - **Verify before committing:** run `mvn spotless:apply` (and in `client/` if it changed), then
   `mvn -q compile` (Java 21; see build-and-run.md), plus `mvn test -Dtest=<Class>` for anything
   that changes behavior.
