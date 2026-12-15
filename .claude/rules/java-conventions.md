@@ -39,4 +39,3 @@ See test-conventions.md.
   service exceptions to turn them into flash messages (see thymeleaf-web-ui.md).
 - Stored times are zone-less `LocalDateTime` in the server's zone, written as
   `LocalDateTime.now(ZoneId.systemDefault())`.
-- Explicit types rather than `var`; no `final` on parameters or locals.
