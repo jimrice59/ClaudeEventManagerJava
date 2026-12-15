@@ -25,7 +25,8 @@ scoped to; files with no frontmatter are global.
 
 ## Where conventions live
 
-- Java code style: `.claude/rules/java-conventions.md`
+- Java code style: `.claude/rules/java-conventions.md` (project-specific); generic Java defaults
+  are in the user-level `~/.claude/rules/java-conventions.md`, which isn't in the repo
 - Dependency injection, logging, exceptions, transactions: `dependency-injection.md`, `logging.md`,
   `exception-handling.md`, `io-and-transactions.md` (all in `.claude/rules/`)
 - Tests: `test-conventions.md`; React frontend: `frontend.md`
