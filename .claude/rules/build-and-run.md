@@ -48,6 +48,11 @@ docker compose --profile traefik up -d
 # protoc/protoc-gen-grpc-java binary from Maven Central for the host's OS/arch classifier.
 JAVA_HOME=... $MVN compile
 
+# Format Java sources (google-java-format via Spotless; run in client/ too). `spotless:check`
+# runs in the `verify` phase (so `mvn verify`/`install` fail on unformatted code); `compile`,
+# `test` and `package` don't check formatting.
+JAVA_HOME=... $MVN spotless:apply
+
 # Run application locally (against docker compose infrastructure only)
 JAVA_HOME=... $MVN spring-boot:run
 

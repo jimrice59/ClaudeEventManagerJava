@@ -18,8 +18,9 @@ scoped to; files with no frontmatter are global.
   `.claude/rules/architecture-overview.md`, `docs/design-document.md`, and the scoped rule
   covering the changed code. Also update the OpenAPI `@Operation` text and Javadoc on the changed
   endpoints and methods.
-- **Verify before committing:** run `mvn -q compile` (Java 21; see build-and-run.md), plus
-  `mvn test -Dtest=<Class>` for anything that changes behavior.
+- **Verify before committing:** run `mvn spotless:apply` (and in `client/` if it changed), then
+  `mvn -q compile` (Java 21; see build-and-run.md), plus `mvn test -Dtest=<Class>` for anything
+  that changes behavior.
 
 ## Where conventions live
 

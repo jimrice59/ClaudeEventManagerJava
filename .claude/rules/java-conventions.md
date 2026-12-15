@@ -6,8 +6,12 @@ paths:
 # Java Conventions
 
 These are the patterns the existing code follows. Match them in new code even where modern Java
-would suggest otherwise. No formatter enforces style yet, so follow the surrounding file:
-4-space indent, and match its existing import order.
+would suggest otherwise.
+
+**Formatting is mechanical:** google-java-format (Google style: 2-space indent, 100 columns)
+via Spotless. Don't hand-format. Run `mvn spotless:apply` (also in `client/`) before committing;
+`mvn verify` fails on unformatted code. The one-time reformat commit is listed in
+`.git-blame-ignore-revs`.
 
 **Lombok, not hand-written boilerplate**
 - JPA entities (`model/`) use `@Getter`/`@Setter`, **never `@Data`**. `@Data`'s

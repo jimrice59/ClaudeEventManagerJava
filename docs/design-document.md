@@ -36,6 +36,9 @@ reference.
   message in its tickets section (see [Frontend](#frontend)).
 - **k6 load-test scripts** in `loadtest/k6/` (browsing, and reserving/buying tickets; smoke, load,
   stress, and spike profiles). See [Monitoring](#monitoring).
+- **Java code is formatted by google-java-format** through Spotless, in both the app and the
+  `client/` build: `mvn spotless:apply` formats, and `mvn verify` fails on unformatted code. See
+  [Build & Run Commands](#build--run-commands).
 
 ## Table of Contents
 
@@ -108,6 +111,11 @@ docker compose --profile traefik up -d
 # machine needs network access: os-maven-plugin + protobuf-maven-plugin download a native
 # protoc/protoc-gen-grpc-java binary from Maven Central for the host's OS/arch classifier.
 JAVA_HOME=... $MVN compile
+
+# Format Java sources (google-java-format via Spotless; run in client/ too). `spotless:check`
+# runs in the `verify` phase (so `mvn verify`/`install` fail on unformatted code); `compile`,
+# `test` and `package` don't check formatting.
+JAVA_HOME=... $MVN spotless:apply
 
 # Run application locally (against docker compose infrastructure only)
 JAVA_HOME=... $MVN spring-boot:run
