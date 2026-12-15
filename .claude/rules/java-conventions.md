@@ -21,6 +21,9 @@ way (`mvn compile` without `-q` prints them). Generated protobuf/gRPC code is ex
 `--add-exports`/`--add-opens` lines in `.mvn/jvm.config` (and `client/.mvn/jvm.config`) are
 required for it to run on JDK 21; don't remove them.
 
+Background on these tools, the alternatives considered and possible next steps:
+`docs/java-linters.md`.
+
 **Layering is tested:** `ArchitectureTest` (ArchUnit) fails `mvn test` if a controller, web or
 gRPC class uses a repository, a service depends on a transport, or code writes to `System.out`.
 See test-conventions.md.
