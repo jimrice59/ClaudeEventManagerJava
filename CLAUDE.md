@@ -8,3 +8,22 @@ session, while everything else (per-feature docs like rate limiting, Cassandra d
 Thymeleaf UI, Kafka, etc.) loads only when Claude is actually reading files in that part of the
 codebase. See `.claude/rules/*.md` — each file's frontmatter (`paths:`, if present) shows what it's
 scoped to; files with no frontmatter are global.
+
+## Working agreements
+
+- **Commit and push after every logical change**, directly to `main`: one logical change per
+  commit, with a short sentence-case message in the imperative and no `feat:`-style prefix (match
+  `git log`). The Stop hook's auto-commit is only a backstop; don't leave work for it.
+- **Keep docs in sync in the same commit.** When a change affects what they describe, update
+  `.claude/rules/architecture-overview.md`, `docs/design-document.md`, and the scoped rule
+  covering the changed code. Also update the OpenAPI `@Operation` text and Javadoc on the changed
+  endpoints and methods.
+- **Verify before committing:** run `mvn -q compile` (Java 21; see build-and-run.md), plus
+  `mvn test -Dtest=<Class>` for anything that changes behavior.
+
+## Where conventions live
+
+- Java code style: `.claude/rules/java-conventions.md`
+- Dependency injection, logging, exceptions, transactions: `dependency-injection.md`, `logging.md`,
+  `exception-handling.md`, `io-and-transactions.md` (all in `.claude/rules/`)
+- Tests: `test-conventions.md`; React frontend: `frontend.md`
