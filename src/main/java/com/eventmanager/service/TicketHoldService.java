@@ -176,7 +176,7 @@ public class TicketHoldService {
   /** Live holds for several tickets in one round trip (MGET); tickets without a hold are absent. */
   public Map<Long, Hold> getHolds(Collection<Long> ticketIds) {
     if (ticketIds.isEmpty()) {
-      return Map.of();
+      return new HashMap<>();
     }
     List<Long> ids = new ArrayList<>(ticketIds);
     List<String> values =

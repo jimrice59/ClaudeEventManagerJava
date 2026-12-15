@@ -3,6 +3,7 @@ package com.eventmanager.security;
 import io.jsonwebtoken.*;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
+import java.time.Instant;
 import java.util.Date;
 import javax.crypto.SecretKey;
 import lombok.extern.slf4j.Slf4j;
@@ -27,10 +28,11 @@ public class JwtTokenProvider {
 
   public String generateToken(Authentication authentication) {
     UserDetails principal = (UserDetails) authentication.getPrincipal();
+    Instant now = Instant.now();
     return Jwts.builder()
         .subject(principal.getUsername())
-        .issuedAt(new Date())
-        .expiration(new Date(System.currentTimeMillis() + jwtExpirationMs))
+        .issuedAt(Date.from(now))
+        .expiration(Date.from(now.plusMillis(jwtExpirationMs)))
         .signWith(key())
         .compact();
   }

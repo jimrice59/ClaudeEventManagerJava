@@ -126,7 +126,7 @@ public class CassandraAsyncWriter {
   }
 
   /**
-   * Inserts a sold ticket into the Cassandra {@code tickets} table (see
+   * Inserts a sold ticket into the Cassandra tickets table (see
    * TicketService#writeSoldTicketToCassandra). {@link #deleteTicket} removes it again on cancel.
    *
    * <p>Both carry the time of the change as their Cassandra write timestamp. Each runs on its own

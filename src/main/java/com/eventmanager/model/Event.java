@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.HashSet;
 import java.util.Set;
 import lombok.*;
@@ -64,12 +65,12 @@ public class Event {
 
   @Column(updatable = false)
   @Builder.Default
-  private LocalDateTime createdAt = LocalDateTime.now();
+  private LocalDateTime createdAt = LocalDateTime.now(ZoneId.systemDefault());
 
-  @Builder.Default private LocalDateTime updatedAt = LocalDateTime.now();
+  @Builder.Default private LocalDateTime updatedAt = LocalDateTime.now(ZoneId.systemDefault());
 
   @PreUpdate
   private void onUpdate() {
-    updatedAt = LocalDateTime.now();
+    updatedAt = LocalDateTime.now(ZoneId.systemDefault());
   }
 }

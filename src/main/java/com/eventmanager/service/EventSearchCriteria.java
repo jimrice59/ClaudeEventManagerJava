@@ -9,8 +9,8 @@ import java.time.LocalDateTime;
  * inclusive and each one works on its own (start only = from start onward; end only = up to end).
  * Shared by the REST and gRPC transports, so both apply identical semantics.
  *
- * @throws IllegalArgumentException (→ 400) if both bounds are given and {@code start} is after
- *     {@code end}
+ * <p>The constructor throws {@code IllegalArgumentException} (→ 400) if both bounds are given and
+ * {@code start} is after {@code end}.
  */
 public record EventSearchCriteria(
     Long venueId, Long performerId, LocalDateTime start, LocalDateTime end) {

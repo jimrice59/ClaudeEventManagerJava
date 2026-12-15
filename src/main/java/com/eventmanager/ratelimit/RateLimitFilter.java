@@ -57,7 +57,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
   private String clientIp(HttpServletRequest request) {
     String forwardedFor = request.getHeader("X-Forwarded-For");
     if (StringUtils.hasText(forwardedFor)) {
-      return forwardedFor.split(",")[0].trim();
+      int comma = forwardedFor.indexOf(',');
+      return (comma < 0 ? forwardedFor : forwardedFor.substring(0, comma)).trim();
     }
     return request.getRemoteAddr();
   }

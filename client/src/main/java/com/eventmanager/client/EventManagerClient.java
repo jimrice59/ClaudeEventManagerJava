@@ -158,6 +158,7 @@ public class EventManagerClient {
    *     compile; {@code request.ticketsTotal} is dropped, since the server never changes it.
    */
   @Deprecated
+  @SuppressWarnings("InlineMeSuggester") // no errorprone annotations dependency in the client
   public EventResponse updateEvent(Long id, EventRequest request) {
     return updateEvent(id, UpdateEventRequest.from(request));
   }

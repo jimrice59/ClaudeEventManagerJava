@@ -395,6 +395,8 @@ public class EventManagerClient {
   }
 
   /**
+   * Purchases a ticket the caller holds, charging it through the server's payment service.
+   *
    * @param paymentToken a tokenized payment-method reference from the payment service, never raw
    *     card data
    * @param paymentRequestId optional idempotency key for the payment-service call; pass {@code

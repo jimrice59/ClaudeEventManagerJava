@@ -144,10 +144,10 @@ public class TicketService {
    * operation's event still exists, since deleting an event deletes its operations from Postgres.
    *
    * <p>{@code operationDate} is stored as a zone-less {@code LocalDateTime} stamped by {@code
-   * LocalDateTime.now()} in this JVM's default zone (UTC in the Docker image), so it is converted
-   * with that same zone into an {@code OffsetDateTime}. Clients then get an unambiguous instant and
-   * can show it in the viewer's own zone; sent zone-less, a browser would read UTC wall-clock time
-   * as its local time (8 hours off in PST).
+   * LocalDateTime.now(ZoneId.systemDefault())} in this JVM's default zone (UTC in the Docker
+   * image), so it is converted with that same zone into an {@code OffsetDateTime}. Clients then get
+   * an unambiguous instant and can show it in the viewer's own zone; sent zone-less, a browser
+   * would read UTC wall-clock time as its local time (8 hours off in PST).
    */
   @Transactional(readOnly = true)
   public PagedResponse<TicketTransactionResponse> getMyTransactions(int page, int size) {
@@ -523,7 +523,7 @@ public class TicketService {
     Ticket ticket = lockTicketOrThrow(id);
     if (outcome.status() == PaymentOutcomeStatus.APPROVED) {
       ticket.setStatus(TicketStatus.SOLD);
-      ticket.setDatePurchased(LocalDateTime.now());
+      ticket.setDatePurchased(LocalDateTime.now(ZoneId.systemDefault()));
       Ticket saved = ticketRepository.save(ticket);
       recordOperation(saved, TicketOperationType.PURCHASE, userId, paymentRequestId, outcome);
       writeSoldTicketToCassandra(saved);
@@ -693,7 +693,7 @@ public class TicketService {
             .paymentConfirmationDetails(paymentConfirmationDetails)
             .paymentRequestId(paymentRequestId)
             .idempotencyToken(idempotencyToken)
-            .operationDate(LocalDateTime.now())
+            .operationDate(LocalDateTime.now(ZoneId.systemDefault()))
             .build();
     TicketOperation saved = ticketOperationRepository.save(operation);
     cassandraAsyncWriter.saveTicketOperation(toCassandraEntity(saved));
@@ -826,11 +826,11 @@ public class TicketService {
   }
 
   /**
-   * The Cassandra {@code tickets} table holds tickets that are currently sold: a sale inserts the
-   * ticket's row (SOLD, its buyer, datePurchased) and a cancel deletes it. Async and
-   * fire-and-forget like the other dual-writes. The time of the change becomes the Cassandra write
-   * timestamp (see CassandraAsyncWriter#saveTicket), so out-of-order arrival can't leave a stale
-   * state. Declined payments, reservations, and ticket creation write nothing.
+   * The Cassandra tickets table holds tickets that are currently sold: a sale inserts the ticket's
+   * row (SOLD, its buyer, datePurchased) and a cancel deletes it. Async and fire-and-forget like
+   * the other dual-writes. The time of the change becomes the Cassandra write timestamp (see
+   * CassandraAsyncWriter#saveTicket), so out-of-order arrival can't leave a stale state. Declined
+   * payments, reservations, and ticket creation write nothing.
    */
   private void writeSoldTicketToCassandra(Ticket ticket) {
     CassandraTicket row = toCassandraEntity(ticket);

@@ -77,6 +77,7 @@ public class CacheErrorHandlingConfig implements CachingConfigurer {
     }
 
     @Override
+    @SuppressWarnings("ReferenceEquality") // see the identity comparison below
     public Collection<? extends Cache> resolveCaches(CacheOperationInvocationContext<?> context) {
       Collection<String> names = context.getOperation().getCacheNames();
       List<Cache> caches = new ArrayList<>(names.size());
@@ -87,6 +88,8 @@ public class CacheErrorHandlingConfig implements CachingConfigurer {
               "Cannot find cache named '" + name + "' for " + context.getOperation());
         }
         caches.add(
+            // Identity, not equals(): rewrap only if the cache manager handed back a different
+            // Cache instance for this name.
             wrapped.compute(
                 name,
                 (n, existing) ->

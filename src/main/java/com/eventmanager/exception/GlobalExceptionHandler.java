@@ -1,6 +1,7 @@
 package com.eventmanager.exception;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
@@ -86,7 +87,7 @@ public class GlobalExceptionHandler {
     Map<String, Object> body = new HashMap<>();
     body.put("status", HttpStatus.BAD_REQUEST.value());
     body.put("errors", fieldErrors);
-    body.put("timestamp", LocalDateTime.now());
+    body.put("timestamp", LocalDateTime.now(ZoneId.systemDefault()));
     return ResponseEntity.badRequest().body(body);
   }
 
@@ -128,7 +129,7 @@ public class GlobalExceptionHandler {
 
   public record ErrorResponse(int status, String message) {
     public LocalDateTime timestamp() {
-      return LocalDateTime.now();
+      return LocalDateTime.now(ZoneId.systemDefault());
     }
   }
 }

@@ -30,6 +30,6 @@ public class PaymentServiceProperties {
   private boolean enabled = true;
   private String host = "localhost";
   private int port = 9095;
-  private Duration deadline = Duration.ofSeconds(120);
+  private Duration deadline = Duration.ofMinutes(2);
   private Duration connectTimeout = Duration.ofSeconds(5);
 }

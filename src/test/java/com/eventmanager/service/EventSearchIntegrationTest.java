@@ -44,9 +44,7 @@ class EventSearchIntegrationTest {
   private Venue club;
   private Performer rockBand;
   private Performer jazzTrio;
-  private Event arenaRockJune; // arena, rock + jazz, June 10
-  private Event arenaJazzJuly; // arena, jazz,        July 5
-  private Event clubRockJuly; // club,  rock,        July 20
+  private Event arenaJazzJuly; // arena, jazz, July 5
 
   @BeforeEach
   void seed() {
@@ -75,10 +73,10 @@ class EventSearchIntegrationTest {
     jazzTrio =
         performerRepository.save(Performer.builder().name("Jazz Trio").genre("Jazz").build());
 
-    arenaRockJune =
-        event("Arena Rock June", arena, LocalDateTime.of(2026, 6, 10, 20, 0), rockBand, jazzTrio);
+    // Also seeded: Arena Rock June (arena, rock + jazz) and Club Rock July (club, rock).
+    event("Arena Rock June", arena, LocalDateTime.of(2026, 6, 10, 20, 0), rockBand, jazzTrio);
     arenaJazzJuly = event("Arena Jazz July", arena, LocalDateTime.of(2026, 7, 5, 20, 0), jazzTrio);
-    clubRockJuly = event("Club Rock July", club, LocalDateTime.of(2026, 7, 20, 21, 0), rockBand);
+    event("Club Rock July", club, LocalDateTime.of(2026, 7, 20, 21, 0), rockBand);
 
     entityManager.flush();
     entityManager.clear();
