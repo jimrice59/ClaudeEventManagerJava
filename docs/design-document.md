@@ -7,43 +7,7 @@ service, with a standalone React frontend. It consolidates the same material tha
 `.claude/rules/` (split there for Claude Code's per-file context loading) into one human-readable
 reference.
 
-**Recent API changes (2026-11):** each is described in full in the linked section.
-- `GET /api/v1/events` filters (`venueId`, new `performerId`, `start`, `end`) now **combine with
-  AND**, a lone `start` or `end` works on its own, and every event list is ordered by event date.
-  gRPC `ListEvents` gained the same fields. See [API endpoints](#api-endpoints).
-- New `POST /api/v1/events/{id}/tickets/reserve` (gRPC `ReserveAvailableTicket`) reserves the next
-  available ticket without choosing one. See [Ticket status state machine](#ticket-status-state-machine).
-- Concurrent reserves, or purchases, of one ticket now succeed exactly once; previously all of
-  them could succeed, which for purchases meant multiple charges. Purchases and cancels row-lock
-  the ticket in Postgres; reserves are decided by Redis `SET NX` (see the holds item below).
-- Malformed query/path values (`?start=June-1st`, `/events/abc`) return **400** instead of 500, and
-  `start` after `end` returns 400. See [Exception handling](#exception-handling).
-- **Reservations are now Redis holds that expire on their own** (default 10 minutes). A held ticket
-  stays `AVAILABLE` in Postgres. `GET /api/v1/tickets/{id}` checks Redis first and reports
-  `RESERVED` with `holdExpiresAt`, and Redis outages return 503. See
-  [Reservation holds (Redis)](#reservation-holds-redis).
-- `PAYMENT_SERVICE_ENABLED=false` simulates approved payments (the docker-compose default). See
-  [Payment service integration](#payment-service-integration-grpc-client).
-
-**Recent changes (2026-12):**
-- **Redis outages no longer break reads or stall requests.** Cache errors become cache misses that
-  read Postgres, and one shared `RedisCircuitBreaker` skips Redis for 5 s after a connection failure
-  or timeout, for the cache, the rate limiter, and reservation holds. Reservations still fail closed
-  (503), just immediately. See [Redis caching](#redis-caching).
-- **Both UIs show a Redis outage as a message, not an error page.** The Thymeleaf ticket actions and
-  pages flash or render "Reservations are temporarily unavailable" (see
-  [Thymeleaf web UI](#thymeleaf-web-ui)); the React event page still shows the event, with the
-  message in its tickets section (see [Frontend](#frontend)).
-- **k6 load-test scripts** in `loadtest/k6/` (browsing, and reserving/buying tickets; smoke, load,
-  stress, and spike profiles). See [Monitoring](#monitoring).
-- **Java code is formatted by google-java-format** through Spotless, in both the app and the
-  `client/` build: `mvn spotless:apply` formats, and `mvn verify` fails on unformatted code. See
-  [Build & Run Commands](#build--run-commands).
-- **Error Prone runs on every compile** (app and `client/`). Its ERROR-level checks fail the
-  build; WARNING-level ones are only printed. It needs the `jdk.compiler` exports in
-  `.mvn/jvm.config`, which Maven reads automatically.
-- **ArchUnit tests enforce the layering** (`ArchitectureTest`, run by `mvn test`): REST, web UI
-  and gRPC go through services, which alone use the repositories.
+For what changed recently, see [recent-changes.md](recent-changes.md).
 
 ## Table of Contents
 

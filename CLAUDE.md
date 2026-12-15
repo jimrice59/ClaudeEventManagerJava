@@ -17,7 +17,8 @@ scoped to; files with no frontmatter are global.
 - **Keep docs in sync in the same commit.** When a change affects what they describe, update
   `.claude/rules/architecture-overview.md`, `docs/design-document.md`, and the scoped rule
   covering the changed code. Also update the OpenAPI `@Operation` text and Javadoc on the changed
-  endpoints and methods.
+  endpoints and methods. Notable changes also get an entry in `docs/recent-changes.md` (under the
+  current month); it keeps only the last three months, so delete older months when adding one.
 - **Verify before committing:** run `mvn spotless:apply` (and in `client/` if it changed), then
   `mvn -q compile` (Java 21; see build-and-run.md), plus `mvn test -Dtest=<Class>` for anything
   that changes behavior.

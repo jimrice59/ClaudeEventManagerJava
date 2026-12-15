@@ -109,8 +109,8 @@ new HTML page from the server on every navigation (which is what the Thymeleaf U
 | `k8s/deployment.yml` | Kubernetes `Secret`/`ConfigMap`/`Deployment`/`Service` manifests (REST + gRPC Service ports) |
 | `certs/` | `generate-dev-certs.sh` — generates a matching self-signed TLS cert for local HTTPS + gRPC testing |
 | `docker-compose.yml`, `Dockerfile` | Local infrastructure stack and the two-stage container build |
-| `.claude/rules/` | 23 topic files of Claude Code context, most path-scoped so only relevant material loads per task |
-| `docs/` | This overview, `design-document.md`, and 20 supplementary docs — see **Documentation Structure** below |
+| `.claude/rules/` | 27 topic files of Claude Code context, most path-scoped so only relevant material loads per task |
+| `docs/` | This overview, `design-document.md`, `recent-changes.md`, and 21 supplementary docs — see **Documentation Structure** below |
 
 ## Infrastructure (`docker-compose.yml`)
 
@@ -162,12 +162,14 @@ See build-and-run.md for the full command reference.
 
 ## Documentation Structure
 
-- **`.claude/rules/`** — 23 topic files (per the Claude Code rules spec), most path-scoped so only
+- **`.claude/rules/`** — 27 topic files (per the Claude Code rules spec), most path-scoped so only
   relevant context loads per task.
 - **`docs/design-document.md`** — the next stop after this overview: the same material as one
   consolidated, human-readable reference with a table of contents, covering every topic below in
   implementation-level detail.
-- **`docs/`** — 20 supplementary docs, roughly grouped:
+- **`docs/recent-changes.md`** — notable changes from the last three months, by month, each
+  linking to the design-document section that describes it.
+- **`docs/`** — 21 other supplementary docs, roughly grouped:
   - *What's actually built* — `grpc-api-support.md`/`grpc-api-exposure.md` (this app's own gRPC
     server), `payment-service-integration.md` (the payment-service gRPC client and purchase saga),
     `cassandra-queries.md`, `kafka-consumer-guide.md`/`kafka-messages.md`/`kafka-topic-creation.md`.
