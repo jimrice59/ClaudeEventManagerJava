@@ -42,6 +42,8 @@ reference.
 - **Error Prone runs on every compile** (app and `client/`). Its ERROR-level checks fail the
   build; WARNING-level ones are only printed. It needs the `jdk.compiler` exports in
   `.mvn/jvm.config`, which Maven reads automatically.
+- **ArchUnit tests enforce the layering** (`ArchitectureTest`, run by `mvn test`): REST, web UI
+  and gRPC go through services, which alone use the repositories.
 
 ## Table of Contents
 

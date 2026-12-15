@@ -14,6 +14,9 @@ restricts to admins — see grpc-api-server.md and docs/grpc-api-exposure.md. (S
 application is also a gRPC *client* to an external payment service — see payment-service-grpc.md —
 unrelated, opposite direction.)
 
+`ArchitectureTest` (ArchUnit, part of `mvn test`) enforces this layering: transports never touch
+`repository`/`cassandra` directly, and services never depend on a transport package.
+
 ## Request flow
 ```
 HTTP Request

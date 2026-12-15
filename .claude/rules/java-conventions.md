@@ -20,6 +20,10 @@ findings either (`mvn compile` without `-q` prints them). Suppress a false posit
 protobuf/gRPC code is excluded. The `--add-exports`/`--add-opens` lines in `.mvn/jvm.config`
 (and `client/.mvn/jvm.config`) are required for it to run on JDK 21; don't remove them.
 
+**Layering is tested:** `ArchitectureTest` (ArchUnit) fails `mvn test` if a controller, web or
+gRPC class uses a repository, a service depends on a transport, or code writes to `System.out`.
+See test-conventions.md.
+
 **Lombok, not hand-written boilerplate**
 - JPA entities (`model/`) use `@Getter`/`@Setter`, **never `@Data`**. `@Data`'s
   `equals`/`hashCode`/`toString` would walk lazy associations.
