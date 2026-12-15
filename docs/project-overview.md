@@ -110,7 +110,7 @@ new HTML page from the server on every navigation (which is what the Thymeleaf U
 | `certs/` | `generate-dev-certs.sh` — generates a matching self-signed TLS cert for local HTTPS + gRPC testing |
 | `docker-compose.yml`, `Dockerfile` | Local infrastructure stack and the two-stage container build |
 | `.claude/rules/` | 27 topic files of Claude Code context, most path-scoped so only relevant material loads per task |
-| `docs/` | This overview, `design-document.md`, `recent-changes.md`, and 22 supplementary docs — see **Documentation Structure** below |
+| `docs/` | This overview, `design-document.md`, `recent-changes.md`, and 23 supplementary docs — see **Documentation Structure** below |
 
 ## Infrastructure (`docker-compose.yml`)
 
@@ -169,7 +169,7 @@ See build-and-run.md for the full command reference.
   implementation-level detail.
 - **`docs/recent-changes.md`** — notable changes from the last three months, by month, each
   linking to the design-document section that describes it.
-- **`docs/`** — 22 other supplementary docs, roughly grouped:
+- **`docs/`** — 23 other supplementary docs, roughly grouped:
   - *What's actually built* — `grpc-api-support.md`/`grpc-api-exposure.md` (this app's own gRPC
     server), `payment-service-integration.md` (the payment-service gRPC client and purchase saga),
     `cassandra-queries.md`, `kafka-consumer-guide.md`/`kafka-messages.md`/`kafka-topic-creation.md`.
@@ -182,7 +182,8 @@ See build-and-run.md for the full command reference.
     and `grpc-service-exposure.md` (the original gRPC proposal — superseded by the two "what's
     actually built" gRPC docs above once the feature shipped).
   - *Cross-cutting* — `java-linters.md` (Java linters and static analysis: the options, and the
-    Spotless, Error Prone and ArchUnit setup in use), `other-java-backend-technologies.md`, `typescript-vs-javascript.md` (learning
+    Spotless, Error Prone and ArchUnit setup in use), `ci-options.md` (CI options: GitHub Actions
+    recommended, Jenkins setups for small and medium projects), `other-java-backend-technologies.md`, `typescript-vs-javascript.md` (learning
     explainers), `ux-review-findings.md`, `patterns-and-lessons.md` (cross-project log).
 
 ### Current State
