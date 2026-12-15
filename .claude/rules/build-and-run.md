@@ -86,8 +86,7 @@ docker run -p 8080:8080 -p 9091:9091 \
   event-manager
 ```
 
-The Dockerfile is a two-stage build:
-- **Build stage** (`maven:3.9-eclipse-temurin-21`): `pom.xml` is copied first and `dependency:go-offline` is run as a separate layer, so Maven dependencies are cached between builds and only re-downloaded when `pom.xml` changes. Note that `dependency:go-offline` only pre-fetches declared `<dependencies>`, not plugin-execution artifacts — `protobuf-maven-plugin`'s `protocArtifact`/`pluginArtifact` (the native protoc/protoc-gen-grpc-java binaries, see payment-service-grpc.md) are still fetched during the actual build step, so the image build needs network access even with a warm dependency cache.
+Dockerfile gotcha: the build stage's `dependency:go-offline` layer only pre-fetches declared `<dependencies>`, not plugin-execution artifacts. `protobuf-maven-plugin`'s `protocArtifact`/`pluginArtifact` (the native protoc/protoc-gen-grpc-java binaries, see payment-service-grpc.md) are still fetched during the actual build step, so the image build needs network access even with a warm dependency cache.
 
 All config values default to localhost with `postgres/postgres` credentials; every setting is overridable via the `${ENV_VAR:default}` placeholders in `application.yml`. There is no payment service in docker-compose today — `PaymentGrpcConfig`'s channel is lazy (doesn't connect until a purchase is attempted), so the app starts fine without one. With the call enabled, every purchase would then fail with 502 and leave the ticket stuck `PAYING`, so `docker-compose.yml` sets `PAYMENT_SERVICE_ENABLED` to `false` by default (`${PAYMENT_SERVICE_ENABLED:-false}`): every purchase is approved with a simulated `SIMULATED-...` confirmation id and nothing calls out (dev/demo only). `application.yml` itself defaults to `true`, so `mvn spring-boot:run` and the packaged jar do call the payment service unless you export `PAYMENT_SERVICE_ENABLED=false`. Run `PAYMENT_SERVICE_ENABLED=true docker compose up -d app` (plus `PAYMENT_SERVICE_HOST`/`PORT`) to use a real one; see payment-service-grpc.md. This application's own gRPC server (port `9091` by default, exposed in `docker-compose.yml` alongside `8080`) starts with the app itself — see grpc-api-server.md and docs/grpc-api-exposure.md.
 
@@ -96,16 +95,7 @@ application's own gRPC server (`grpc-api.tls.*`) are plaintext by default; `cert
 generates a matching self-signed cert for local TLS testing of both — see certs/README.md and
 grpc-api-server.md.
 
-`docker compose up -d` also starts Prometheus (port 9090) and Grafana (port 3000, `admin`/`admin`). Prometheus scrapes `/actuator/prometheus` from both `app:8080` (docker-compose mode) and `host.docker.internal:8080` (local `mvn spring-boot:run` mode) — unreachable targets show as DOWN without affecting the other. In Grafana, add `http://prometheus:9090` as a Prometheus data source and import dashboard ID **4701** (JVM Micrometer) for HTTP and JVM metrics.
-
-**Traefik** is optional, activated via the `traefik` profile:
-
-| Command | What starts | App access |
-|---|---|---|
-| `docker compose up -d` | Infrastructure + app | `http://localhost:8080` |
-| `docker compose --profile traefik up -d` | Infrastructure + app + Traefik | `http://localhost` (port 80) or `http://localhost:8080` (direct) |
-
-Traefik dashboard: `http://localhost:9000` (only when running with the `traefik` profile). Traefik auto-discovers the `app` container via Docker labels; `exposedbydefault=false` ensures only labeled services are routed. Scale with `docker compose --profile traefik up -d --scale app=3` — Traefik load-balances across all instances automatically.
+`docker compose up -d` also starts Prometheus (port 9090) and Grafana (port 3000, `admin`/`admin`); see monitoring.md. The optional Traefik reverse proxy (`--profile traefik`) is covered in traefik.md.
 
 ## Connecting to PostgreSQL
 

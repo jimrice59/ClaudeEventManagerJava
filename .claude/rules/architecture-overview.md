@@ -51,17 +51,10 @@ HTTP Request
 
 ## API endpoints
 
-**OAuth2 / OIDC endpoints** (handled by `@Order(1)` Authorization Server filter chain):
-
-| Method | Path | Notes |
-|---|---|---|
-| GET | `/.well-known/openid-configuration` | OIDC discovery document |
-| GET | `/.well-known/oauth-authorization-server` | OAuth2 server metadata |
-| GET | `/oauth2/jwks` | Public key set (JWK Set) for token verification |
-| POST | `/oauth2/token` | Issue access/refresh tokens (`client_credentials`, `authorization_code`, `refresh_token`) |
-| GET | `/oauth2/authorize` | Start authorization_code flow (redirects to `/login`) |
-| POST | `/oauth2/revoke` | Revoke a token |
-| POST | `/oauth2/introspect` | Introspect a token |
+**OAuth2 / OIDC endpoints** (`/oauth2/**`, `/.well-known/**`, handled by the `@Order(1)` Authorization
+Server filter chain) are Spring Authorization Server's standard set. Grant types are
+`client_credentials`, `authorization_code` (via `/login`) and `refresh_token`. See
+authentication-and-oauth2.md.
 
 **Application endpoints** (handled by the `@Order(4)` API filter chain):
 
