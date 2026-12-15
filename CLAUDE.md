@@ -13,7 +13,7 @@ scoped to; files with no frontmatter are global.
 
 - **Commit and push after every logical change**, directly to `main`: one logical change per
   commit, with a short sentence-case message in the imperative and no `feat:`-style prefix (match
-  `git log`). The Stop hook's auto-commit is only a backstop; don't leave work for it.
+  `git log`). Nothing commits automatically, so don't end a task with uncommitted work.
 - **Keep docs in sync in the same commit.** When a change affects what they describe, update
   `.claude/rules/architecture-overview.md`, `docs/design-document.md`, and the scoped rule
   covering the changed code. Also update the OpenAPI `@Operation` text and Javadoc on the changed
