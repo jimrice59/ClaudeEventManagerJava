@@ -76,7 +76,7 @@ check_error_prone() { # name log
 CHANGED="$( { git diff --name-only HEAD; git ls-files --others --exclude-standard; } | sort -u)"
 changed() { [[ "$FULL" == true ]] || grep -qE "$1" <<<"$CHANGED"; }
 
-if [[ "$FULL" == false && -z "$CHANGED" ]]; then
+if [[ "$FULL" == false && "$LIVE" == false && -z "$CHANGED" ]]; then
   echo "No changes since HEAD; nothing to verify. (Use --full to run everything.)"
   exit 0
 fi
