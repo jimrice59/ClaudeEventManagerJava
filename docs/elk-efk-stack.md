@@ -3,6 +3,8 @@
 How much operational work is it to set up an ELK/EFK stack to get distributed logging, and what
 else would be available with one?
 
+A concrete, not-yet-started plan for this project: [elk-integration-plan.md](elk-integration-plan.md).
+
 ## Operational work — more than it looks at first glance, for three separate reasons
 
 ### 1. Getting useful data into it is the actual bottleneck, not standing up the stack

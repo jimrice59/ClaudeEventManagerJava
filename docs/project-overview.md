@@ -110,7 +110,7 @@ new HTML page from the server on every navigation (which is what the Thymeleaf U
 | `certs/` | `generate-dev-certs.sh` — generates a matching self-signed TLS cert for local HTTPS + gRPC testing |
 | `docker-compose.yml`, `Dockerfile` | Local infrastructure stack and the two-stage container build |
 | `.claude/rules/` | 27 topic files of Claude Code context, most path-scoped so only relevant material loads per task |
-| `docs/` | This overview, `design-document.md`, `recent-changes.md`, and 23 supplementary docs — see **Documentation Structure** below |
+| `docs/` | This overview, `design-document.md`, `recent-changes.md`, and 24 supplementary docs — see **Documentation Structure** below |
 
 ## Infrastructure (`docker-compose.yml`)
 
@@ -169,7 +169,7 @@ See build-and-run.md for the full command reference.
   implementation-level detail.
 - **`docs/recent-changes.md`** — notable changes from the last three months, by month, each
   linking to the design-document section that describes it.
-- **`docs/`** — 23 other supplementary docs, roughly grouped:
+- **`docs/`** — 24 other supplementary docs, roughly grouped:
   - *What's actually built* — `grpc-api-support.md`/`grpc-api-exposure.md` (this app's own gRPC
     server), `payment-service-integration.md` (the payment-service gRPC client and purchase saga),
     `cassandra-queries.md`, `kafka-consumer-guide.md`/`kafka-messages.md`/`kafka-topic-creation.md`.
@@ -178,7 +178,8 @@ See build-and-run.md for the full command reference.
     `redis-rate-limiting-algorithms.md` (survey of Redis rate-limiting algorithms against the one
     in use), `cassandra-cdc-alternative.md`/`elasticsearch-cdc-alternative.md` (CDC vs. app-level
     dual-write), `elasticsearch-search-extension.md`, `load-balancer-options.md` (Traefik/NGINX/
-    Ingress and gRPC-aware load balancing for Kubernetes), `elk-efk-stack.md`, `kafka-kraft-explainer.md`,
+    Ingress and gRPC-aware load balancing for Kubernetes), `elk-efk-stack.md` (with `elk-integration-plan.md`, a not-yet-started plan to wire
+    the app into ELK), `kafka-kraft-explainer.md`,
     and `grpc-service-exposure.md` (the original gRPC proposal — superseded by the two "what's
     actually built" gRPC docs above once the feature shipped).
   - *Cross-cutting* — `java-linters.md` (Java linters and static analysis: the options, and the
