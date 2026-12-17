@@ -189,7 +189,7 @@ See build-and-run.md for the full command reference.
 
 ### Current State
 
-153/153 backend tests passing (as of 2026-11-11). The most recent work:
+335/335 backend tests passing (as of 2026-12-16). The most recent work:
 - **Combinable event filters:** venue, performer and date range, with events listed in date order.
 - **"Reserve the next available ticket"** for an event, in REST, gRPC and the React UI.
 - **Concurrency fixes:** row locks fixed races that let simultaneous reserves or purchases of one

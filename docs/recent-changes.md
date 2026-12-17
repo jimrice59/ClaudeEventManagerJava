@@ -9,6 +9,11 @@ keeps the older ones.
 
 ## 2026-12
 
+- **Unit tests for every class with logic that had none** (200 → 335 tests): JWT and auth,
+  the auth and venue endpoints, `GlobalExceptionHandler`, the rate-limit filter, the gRPC helpers
+  and interceptor, Kafka, the payment cache, `CircuitBreakingCache`, the Thymeleaf controllers and
+  `PagedResponse`. Pure data, wiring config and the gRPC service impls (covered end to end) are
+  deliberately left out. See [Test classes](design-document.md#test-classes).
 - **Grafana sets itself up.** The Prometheus data source and the JVM (4701) and Spring Boot (11378)
   dashboards are provisioned from `monitoring/grafana/` on every start, replacing the manual
   setup steps. See [Monitoring](design-document.md#monitoring).
