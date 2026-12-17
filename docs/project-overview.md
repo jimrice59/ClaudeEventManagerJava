@@ -110,7 +110,7 @@ new HTML page from the server on every navigation (which is what the Thymeleaf U
 | `certs/` | `generate-dev-certs.sh` — generates a matching self-signed TLS cert for local HTTPS + gRPC testing |
 | `docker-compose.yml`, `Dockerfile` | Local infrastructure stack and the two-stage container build |
 | `.claude/rules/` | 27 topic files of Claude Code context, most path-scoped so only relevant material loads per task |
-| `docs/` | This overview, `design-document.md`, `recent-changes.md`, and 24 supplementary docs — see **Documentation Structure** below |
+| `docs/` | This overview, `design-document.md`, `recent-changes.md`, and 25 supplementary docs — see **Documentation Structure** below |
 
 ## Infrastructure (`docker-compose.yml`)
 
@@ -169,8 +169,8 @@ See build-and-run.md for the full command reference.
   implementation-level detail.
 - **`docs/recent-changes.md`** — notable changes from the last three months, by month, each
   linking to the design-document section that describes it.
-- **`docs/`** — 24 other supplementary docs, roughly grouped:
-  - *What's actually built* — `grpc-api-support.md`/`grpc-api-exposure.md` (this app's own gRPC
+- **`docs/`** — 25 other supplementary docs, roughly grouped:
+  - *What's actually built* — `architecture-diagrams.md` (Mermaid diagrams: system context, layers, security filter chains, ticket lifecycle, reserve-and-purchase sequence, write paths, Docker Compose), `grpc-api-support.md`/`grpc-api-exposure.md` (this app's own gRPC
     server), `payment-service-integration.md` (the payment-service gRPC client and purchase saga),
     `cassandra-queries.md`, `kafka-consumer-guide.md`/`kafka-messages.md`/`kafka-topic-creation.md`.
   - *Design memos and alternatives explored, not (or not fully) implemented* —

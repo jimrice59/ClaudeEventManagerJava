@@ -9,6 +9,10 @@ keeps the older ones.
 
 ## 2026-12
 
+- **Architecture diagrams** ([architecture-diagrams.md](architecture-diagrams.md)): seven Mermaid
+  diagrams showing how the app works: system context, the layers inside the app, the HTTP security
+  filter chains, the ticket lifecycle, the reserve-and-purchase sequence, the write paths
+  (Postgres, cache, Cassandra, Kafka) and the Docker Compose deployment.
 - **Unit tests for every class with logic that had none** (200 → 335 tests): JWT and auth,
   the auth and venue endpoints, `GlobalExceptionHandler`, the rate-limit filter, the gRPC helpers
   and interceptor, Kafka, the payment cache, `CircuitBreakingCache`, the Thymeleaf controllers and
