@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.eventmanager.dto.VenueDto;
 import com.eventmanager.exception.NoTicketsAvailableException;
 import com.eventmanager.exception.PaymentServiceUnavailableException;
+import com.eventmanager.exception.RefundFailedException;
 import com.eventmanager.exception.ReservationsUnavailableException;
 import com.eventmanager.exception.ResourceNotFoundException;
 import com.eventmanager.exception.TicketPaymentInProgressException;
@@ -35,6 +36,7 @@ class GrpcExceptionMapperTest {
             new ReservationsUnavailableException(new RuntimeException("down")),
             Status.Code.UNAVAILABLE),
         Arguments.of(new PaymentServiceUnavailableException(1L, "req"), Status.Code.UNAVAILABLE),
+        Arguments.of(new RefundFailedException(1L), Status.Code.UNAVAILABLE),
         Arguments.of(
             new IllegalArgumentException("wrong status"), Status.Code.FAILED_PRECONDITION));
   }

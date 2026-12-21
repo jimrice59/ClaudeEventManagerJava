@@ -239,8 +239,11 @@ public class TicketController {
       security = @SecurityRequirement(name = "bearerAuth"),
       description =
           "Requires authentication (any role). The ticket must currently be SOLD and the "
-              + "caller must be the same user who purchased it (from the JWT); moves it back to "
-              + "AVAILABLE, clears its owner, and records a CANCEL ticket operation.")
+              + "caller must be the same user who purchased it (from the JWT). Refunds the "
+              + "purchase in full through the MockPay payment service (keyed by its payment id, so "
+              + "retrying can't refund twice), then moves the ticket back to AVAILABLE, clears its "
+              + "owner, and records a CANCEL ticket operation carrying the refund id. A simulated "
+              + "purchase has nothing to refund. If the refund fails the ticket stays SOLD (502).")
   @ApiResponses({
     @ApiResponse(
         responseCode = "200",
@@ -255,7 +258,11 @@ public class TicketController {
         responseCode = "403",
         description = "Ticket was purchased by a different user",
         content = @Content),
-    @ApiResponse(responseCode = "404", description = "Ticket not found", content = @Content)
+    @ApiResponse(responseCode = "404", description = "Ticket not found", content = @Content),
+    @ApiResponse(
+        responseCode = "502",
+        description = "The payment service did not refund the purchase; the ticket is still SOLD",
+        content = @Content)
   })
   @PostMapping("/{id}/cancel")
   @PreAuthorize("isAuthenticated()")

@@ -5,6 +5,7 @@ paths:
   - "src/main/java/com/eventmanager/config/MockPayClientConfig.java"
   - "src/main/java/com/eventmanager/exception/TicketPaymentInProgressException.java"
   - "src/main/java/com/eventmanager/exception/PaymentServiceUnavailableException.java"
+  - "src/main/java/com/eventmanager/exception/RefundFailedException.java"
 ---
 
 # Payment Service Client (MockPay, REST)
@@ -39,7 +40,8 @@ own gRPC server on port 9091 is unrelated; see grpc-api-server.md.)
 
 ## Classes
 
-- **`MockPayClientConfig`** (`com.eventmanager.config`) builds the `PaymentsApi` bean:
+- **`MockPayClientConfig`** (`com.eventmanager.config`) builds one `ApiClient` bean, shared by the
+  `PaymentsApi` and `RefundsApi` beans:
   - a `RestClient` on a `SimpleClientHttpRequestFactory`, with connect timeout =
     `connectTimeout` and read timeout = `deadline`;
   - the generator's `ObjectMapper`;
@@ -85,17 +87,31 @@ own gRPC server on port 9091 is unrelated; see grpc-api-server.md.)
   charged. `getPaymentStatus(paymentId)` is `GET /v1/payments/{payment_id}`, looked up by
   MockPay's **payment id**: MockPay can't look a payment up by idempotency key. It isn't called
   from anywhere yet.
+- **`refundPayment(paymentId, ticketId)`** (used by `cancelTicket`) sends `POST
+  /v1/payments/{payment_id}/refunds` with no amount (a full refund) and idempotency key
+  `refund-<paymentId>`, so a retried cancel replays the same refund instead of refunding twice:
+
+  | MockPay response | `RefundOutcome` | Cancel |
+  |---|---|---|
+  | 201, or 200 for a replay | `REFUNDED` (`ref_...` id) | goes ahead |
+  | 400 `refund_exceeds_payment` | `ALREADY_REFUNDED` | goes ahead |
+  | other 400s (`payment_not_refundable`), 401, 404, 5xx, timeout | `ERROR` | `RefundFailedException` (502), ticket stays `SOLD` |
+
+  The error code is read from the `ErrorOut` body (`errorCode`). A purchase with no `pay_...` id
+  (simulated, or from before MockPay) has nothing to refund, and `refundPayment` isn't called. See
+  docs/payment-service-integration.md, "Refunds on cancel".
 - **`enabled=false`** (docker compose's default): both methods return a simulated `APPROVED`
-  (`SIMULATED-<uuid>` confirmation id, token = `paymentRequestId`) without calling MockPay. The
+  (`SIMULATED-<uuid>` confirmation id, token = `paymentRequestId`) without calling MockPay, and
+  `refundPayment` returns a simulated `REFUNDED` (`SIMULATED-REFUND-<uuid>`). The
   saga still runs normally, so simulated sales show up in `ticket_operations`:
   `SELECT * FROM ticket_operations WHERE payment_confirmation_details LIKE 'SIMULATED-%'`.
   **Dev/demo only.**
-- **`PaymentOutcome`/`PaymentOutcomeStatus`** (`APPROVED`, `DECLINED`, `ERROR`) are the app's own
-  types, so nothing else depends on generated classes. `PENDING` was removed with the gRPC client:
+- **`PaymentOutcome`/`PaymentOutcomeStatus`** (`APPROVED`, `DECLINED`, `ERROR`) and **`RefundOutcome`**
+  (`REFUNDED`, `ALREADY_REFUNDED`, `ERROR`) are the app's own types, so nothing else depends on generated classes. `PENDING` was removed with the gRPC client:
   MockPay never returns it, and nothing handled it.
 - **`PaymentCacheService`:** see docs/payment-service-integration.md, "Redis caching".
-- **`TicketPaymentInProgressException`** (409) and **`PaymentServiceUnavailableException`** (502),
-  in `com.eventmanager.exception`.
+- **`TicketPaymentInProgressException`** (409), **`PaymentServiceUnavailableException`** (502) and
+  **`RefundFailedException`** (502, cancel only), in `com.eventmanager.exception`.
 
 ## Running against MockPay
 
@@ -109,11 +125,14 @@ MockPay listens on `127.0.0.1:8000`. Test tokens: `tok_visa` (approved), `tok_de
 
 ## Testing
 
-`PaymentServiceClientTest` (9, Mockito) mocks the generated `PaymentsApi` and covers:
+`PaymentServiceClientTest` (14, Mockito) mocks the generated `PaymentsApi` and `RefundsApi` and
+covers:
 - the disabled toggle;
 - the request fields (cents, currency, token, idempotency key);
 - `COMPLETED`, `FAILED`, 400, 409 and timeout mapping;
 - the lookup by payment id;
+- refunds: simulated when disabled, the full-refund request and its key, already refunded, and
+  errors; `errorCode` parsing;
 - `toCents`.
 
 The live path was checked by buying tickets through the app in docker against a running MockPay:

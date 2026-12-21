@@ -39,6 +39,8 @@ service TicketGrpcService {
   rpc ReserveAvailableTicket(EventIdRequest) returns (TicketMessage);
   rpc ReleaseTicket(TicketIdRequest) returns (TicketMessage);
   rpc PurchaseTicket(PurchaseTicketGrpcRequest) returns (TicketMessage);
+  // Refunds the purchase through MockPay first; UNAVAILABLE if the refund fails (the ticket stays
+  // SOLD).
   rpc CancelTicket(TicketIdRequest) returns (TicketMessage);
 }
 

@@ -6,6 +6,7 @@ import static org.mockito.Mockito.when;
 import com.eventmanager.dto.PagedResponse;
 import com.eventmanager.dto.TicketResponse;
 import com.eventmanager.exception.PaymentServiceUnavailableException;
+import com.eventmanager.exception.RefundFailedException;
 import com.eventmanager.exception.ReservationsUnavailableException;
 import com.eventmanager.exception.TicketPaymentInProgressException;
 import com.eventmanager.model.TicketStatus;
@@ -143,5 +144,28 @@ class WebTicketControllerTest {
         .isEqualTo(WebTicketController.RESERVATIONS_UNAVAILABLE_MESSAGE);
     assertThat(model.get("ticketsUnavailable")).isEqualTo(true);
     assertThat(((PagedResponse<?>) model.get("tickets")).getContent()).isEmpty();
+  }
+
+  @Test
+  void cancel_flashesSuccessWhenCancelledAndRefunded() {
+    when(ticketService.cancelTicket(1L)).thenReturn(ticketWithStatus(TicketStatus.AVAILABLE));
+
+    String view = controller.cancel(1L, redirectAttrs);
+
+    assertThat(view).isEqualTo("redirect:/ui/tickets/me");
+    assertThat(redirectAttrs.getFlashAttributes().get("successMessage"))
+        .isEqualTo("Ticket cancelled and refunded.");
+  }
+
+  @Test
+  void cancel_flashesErrorWhenTheRefundFails() {
+    when(ticketService.cancelTicket(1L)).thenThrow(new RefundFailedException(1L));
+
+    String view = controller.cancel(1L, redirectAttrs);
+
+    assertThat(view).isEqualTo("redirect:/ui/tickets/me");
+    assertThat(redirectAttrs.getFlashAttributes()).doesNotContainKey("successMessage");
+    assertThat((String) redirectAttrs.getFlashAttributes().get("errorMessage"))
+        .contains("still SOLD");
   }
 }

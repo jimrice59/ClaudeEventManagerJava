@@ -16,6 +16,7 @@ paths:
 | `TicketPaymentInProgressException` | 409 | A purchase attempt is already in flight for this ticket (status is already `PAYING`) — see payment-service.md |
 | `NoTicketsAvailableException` | 409 | `POST /api/v1/events/{id}/tickets/reserve` found no unheld `AVAILABLE` ticket to reserve (sold out or everything left is held, or other callers grabbed every candidate on each of the configured retries) — see reservation-holds.md |
 | `PaymentServiceUnavailableException` | 502 | The MockPay call itself failed (timeout, connection error, or HTTP 401/409/5xx); the ticket is left `PAYING`, and nothing reconciles it automatically yet |
+| `RefundFailedException` | 502 | `cancelTicket`'s MockPay refund failed (timeout, connection error, HTTP 401/404/5xx); the ticket stays `SOLD`, and cancelling again retries the same refund safely |
 | `ReservationsUnavailableException` | 503 | Redis (the reservation hold store) couldn\'t be reached or timed out: reservations fail closed rather than risk two people holding one ticket. Thrown by `TicketHoldService` for any Redis error, and immediately (without calling Redis) while the shared `RedisCircuitBreaker` is open — see redis-caching.md. The web UI catches it and shows a message instead — see thymeleaf-web-ui.md |
 | `BadCredentialsException` | 401 | Fixed message "Invalid username or password" |
 | `IllegalArgumentException` | 400 | Message from exception; used by `AuthService` for duplicate username/email and by `EventService` for invalid ticket counts, and by `EventSearchCriteria` when `start` is after `end` |

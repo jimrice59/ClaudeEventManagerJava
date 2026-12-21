@@ -1,8 +1,13 @@
 package com.eventmanager.payment;
 
 import com.eventmanager.payment.mockpay.api.PaymentsApi;
+import com.eventmanager.payment.mockpay.api.RefundsApi;
 import com.eventmanager.payment.mockpay.model.PaymentCreate;
 import com.eventmanager.payment.mockpay.model.PaymentOut;
+import com.eventmanager.payment.mockpay.model.RefundCreate;
+import com.eventmanager.payment.mockpay.model.RefundOut;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -14,9 +19,10 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 /**
- * Charges for tickets through the MockPay REST API, using the {@link PaymentsApi} client generated
- * from {@code api-specs/mockpay/openapi.json}. Every method maps MockPay's types to this
- * application's own {@link PaymentOutcome}; nothing outside this class (and {@link
+ * Charges for tickets, and refunds cancelled ones, through the MockPay REST API, using the {@link
+ * PaymentsApi} and {@link RefundsApi} clients generated from {@code
+ * api-specs/mockpay/openapi.json}. Every method maps MockPay's types to this application's own
+ * {@link PaymentOutcome}; nothing outside this class (and {@link
  * com.eventmanager.config.MockPayClientConfig}) touches the generated code.
  *
  * <p>How a MockPay response maps to an outcome:
@@ -38,8 +44,11 @@ import org.springframework.web.client.RestClientResponseException;
  * {@code idempotency_key}, and the outcome's {@code idempotencyToken} carries MockPay's payment id,
  * the reference for looking the payment up later.
  *
- * <p>When {@code payment-service.enabled=false} (see {@link PaymentServiceProperties}), both
- * methods short-circuit before calling MockPay and return a simulated {@code APPROVED} outcome, so
+ * <p>Refunds ({@link #refundPayment}) are always full refunds, keyed {@code refund-<paymentId>}, so
+ * a repeated cancel replays the same refund instead of refunding twice.
+ *
+ * <p>When {@code payment-service.enabled=false} (see {@link PaymentServiceProperties}), every
+ * method short-circuits before calling MockPay and return a simulated {@code APPROVED} outcome, so
  * {@code TicketService}'s purchase saga runs unchanged (RESERVED → PAYING → SOLD, PURCHASE
  * operation recorded) without a payment service to call.
  */
@@ -49,6 +58,7 @@ import org.springframework.web.client.RestClientResponseException;
 public class PaymentServiceClient {
 
   private final PaymentsApi paymentsApi;
+  private final RefundsApi refundsApi;
   private final PaymentServiceProperties properties;
 
   /**
@@ -56,6 +66,14 @@ public class PaymentServiceClient {
    * ticket_operations.
    */
   static final String SIMULATED_CONFIRMATION_PREFIX = "SIMULATED-";
+
+  /** Prefix on every simulated refund id. */
+  static final String SIMULATED_REFUND_PREFIX = "SIMULATED-REFUND-";
+
+  /** MockPay's 400 error code when nothing is left to refund on a payment. */
+  static final String REFUND_EXCEEDS_PAYMENT = "refund_exceeds_payment";
+
+  private static final ObjectMapper ERROR_READER = new ObjectMapper();
 
   @PostConstruct
   void warnIfMisconfigured() {
@@ -157,6 +175,82 @@ public class PaymentServiceClient {
     } catch (RestClientException e) {
       log.error("MockPay payment lookup failed for paymentId={}: {}", paymentId, e.getMessage(), e);
       return new PaymentOutcome(PaymentOutcomeStatus.ERROR, null, null);
+    }
+  }
+
+  /**
+   * Refunds everything left on a MockPay payment ({@code POST /v1/payments/{payment_id}/refunds}
+   * with no amount), keyed {@code refund-<paymentId>}: repeating the call returns the original
+   * refund (HTTP 200) instead of refunding again. Never throws.
+   *
+   * <ul>
+   *   <li>{@code 201}/{@code 200} → {@code REFUNDED} with MockPay's refund id.
+   *   <li>{@code 400 refund_exceeds_payment} → {@code ALREADY_REFUNDED}: nothing was left to
+   *       refund.
+   *   <li>Anything else ({@code 400 payment_not_refundable}, {@code 401}, {@code 404}, {@code 5xx},
+   *       timeout, connection failure) → {@code ERROR}.
+   * </ul>
+   *
+   * @param paymentId MockPay's payment id ({@code pay_...}), from the ticket's PURCHASE operation
+   */
+  public RefundOutcome refundPayment(String paymentId, Long ticketId) {
+    if (!properties.isEnabled()) {
+      log.info(
+          "Payment service disabled — simulating a refund of paymentId={}, ticketId={}",
+          paymentId,
+          ticketId);
+      return new RefundOutcome(
+          RefundOutcome.Status.REFUNDED, SIMULATED_REFUND_PREFIX + UUID.randomUUID());
+    }
+    RefundCreate request = new RefundCreate().idempotencyKey(refundIdempotencyKey(paymentId));
+    try {
+      RefundOut refund = refundsApi.createRefundV1PaymentsPaymentIdRefundsPost(paymentId, request);
+      log.info(
+          "MockPay refund {} of payment {} for ticketId={}: {} cents",
+          refund.getId(),
+          paymentId,
+          ticketId,
+          refund.getAmountCents());
+      return new RefundOutcome(RefundOutcome.Status.REFUNDED, refund.getId());
+    } catch (RestClientResponseException e) {
+      if (e.getStatusCode().isSameCodeAs(HttpStatus.BAD_REQUEST)
+          && REFUND_EXCEEDS_PAYMENT.equals(errorCode(e.getResponseBodyAsString()))) {
+        log.info(
+            "MockPay payment {} for ticketId={} was already fully refunded", paymentId, ticketId);
+        return new RefundOutcome(RefundOutcome.Status.ALREADY_REFUNDED, null);
+      }
+      log.error(
+          "MockPay refund failed for paymentId={}, ticketId={}: HTTP {} {}",
+          paymentId,
+          ticketId,
+          e.getStatusCode().value(),
+          e.getResponseBodyAsString(),
+          e);
+      return new RefundOutcome(RefundOutcome.Status.ERROR, null);
+    } catch (RestClientException e) {
+      log.error(
+          "MockPay refund failed for paymentId={}, ticketId={}: {}",
+          paymentId,
+          ticketId,
+          e.getMessage(),
+          e);
+      return new RefundOutcome(RefundOutcome.Status.ERROR, null);
+    }
+  }
+
+  static String refundIdempotencyKey(String paymentId) {
+    return "refund-" + paymentId;
+  }
+
+  /** The {@code error.code} from a MockPay {@code ErrorOut} body, or null if there isn't one. */
+  static String errorCode(String body) {
+    if (body == null || body.isBlank()) {
+      return null;
+    }
+    try {
+      return ERROR_READER.readTree(body).path("error").path("code").asText(null);
+    } catch (JsonProcessingException e) {
+      return null;
     }
   }
 

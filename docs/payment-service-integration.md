@@ -149,12 +149,46 @@ That's the same "durable backstop poll" shape as the `holds:pending` ZSET sweep 
 original payment token, which isn't stored today, so the sweep would have to keep it, or a short
 reference to it, with the `PAYING` row.
 
+## Refunds on cancel
+
+`cancelTicket` (SOLD→AVAILABLE) refunds the purchase through MockPay, as a saga shaped like the
+purchase:
+
+1. **`beginCancel`** (short transaction, row lock): checks the ticket is `SOLD` to the caller, and
+   reads MockPay's payment id from the ticket's latest `PURCHASE` operation. It writes nothing.
+2. **The refund** (`POST /v1/payments/{payment_id}/refunds`), with no transaction open. It's always
+   a full refund (no amount), keyed `refund-<paymentId>`. Retrying a cancel, or two cancels racing,
+   replays the same refund (HTTP 200) instead of refunding twice.
+3. **`completeCancel`** (short transaction, row lock): re-checks the ticket is still `SOLD` to the
+   caller, moves it to `AVAILABLE`, and records a `CANCEL` operation. The operation's confirmation
+   details hold the refund id (`ref_...`), and its idempotency token holds the refunded payment id.
+
+| Refund result | Cancel |
+|---|---|
+| 201, or 200 for a replay | goes ahead; the refund id is recorded |
+| 400 `refund_exceeds_payment` (nothing left to refund) | goes ahead; recorded as `Already refunded` |
+| 400 `payment_not_refundable`, 401, 404, 5xx, timeout, connection error | `RefundFailedException` (502); the ticket **stays `SOLD`** to the buyer, and nothing is recorded |
+
+A purchase whose confirmation id isn't a MockPay payment id has nothing to refund: a `SIMULATED-...`
+sale, or one from before MockPay. The cancel goes ahead and records
+`No refund: no MockPay payment for this purchase`. With `payment-service.enabled=false`, the refund
+is simulated (`SIMULATED-REFUND-<uuid>`).
+
+Failing closed keeps the buyer's ticket if the money didn't come back. The other order (cancel, then
+refund) could free the seat for resale while the buyer is still charged. The remaining gap: if the
+refund succeeds but `completeCancel` then fails (a database error), the buyer is refunded but still
+holds the ticket. Cancelling again replays the same refund and finishes the cancel.
+
+Verified live on 2026-12-20: a $150.00 ticket bought with `tok_visa` and then cancelled showed
+`refunded_amount_cents: 15000` on the MockPay payment, and a `CANCEL` row carried the `ref_...` id.
+A second cancel returned 400.
+
 ## What's out of scope here
 
+- **Partial refunds**: every refund is for the whole remaining amount.
+
+
 - **Automatic reconciliation sweep** — described above, not implemented.
-- **Refunds on cancel**: `cancelTicket` (SOLD→AVAILABLE) still doesn't call the payment service.
-  MockPay does offer `POST /v1/payments/{payment_id}/refunds`, and the generated `RefundsApi` can
-  call it, but no code path uses it yet.
 - **Webhooks**: MockPay can deliver payment and refund events to a registered endpoint. Purchases
   here are synchronous, so nothing registers one.
 - **TLS between this application and the payment service**: the client calls MockPay over plain

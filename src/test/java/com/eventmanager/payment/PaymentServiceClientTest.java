@@ -2,13 +2,17 @@ package com.eventmanager.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.eventmanager.payment.mockpay.api.PaymentsApi;
+import com.eventmanager.payment.mockpay.api.RefundsApi;
 import com.eventmanager.payment.mockpay.model.PaymentCreate;
 import com.eventmanager.payment.mockpay.model.PaymentOut;
+import com.eventmanager.payment.mockpay.model.RefundCreate;
+import com.eventmanager.payment.mockpay.model.RefundOut;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,6 +35,7 @@ import org.springframework.web.client.ResourceAccessException;
 class PaymentServiceClientTest {
 
   @Mock private PaymentsApi paymentsApi;
+  @Mock private RefundsApi refundsApi;
 
   private PaymentServiceProperties properties;
   private PaymentServiceClient client;
@@ -38,7 +43,7 @@ class PaymentServiceClientTest {
   @BeforeEach
   void setUp() {
     properties = new PaymentServiceProperties();
-    client = new PaymentServiceClient(paymentsApi, properties);
+    client = new PaymentServiceClient(paymentsApi, refundsApi, properties);
   }
 
   @Test
@@ -133,6 +138,61 @@ class PaymentServiceClientTest {
     PaymentOutcome outcome = client.getPaymentStatus("pay_1");
 
     assertThat(outcome.status()).isEqualTo(PaymentOutcomeStatus.APPROVED);
+  }
+
+  @Test
+  void refundPayment_whenDisabled_simulatesWithoutCallingPaymentService() {
+    properties.setEnabled(false);
+
+    RefundOutcome outcome = client.refundPayment("pay_1", 4L);
+
+    assertThat(outcome.status()).isEqualTo(RefundOutcome.Status.REFUNDED);
+    assertThat(outcome.refundId()).startsWith(PaymentServiceClient.SIMULATED_REFUND_PREFIX);
+    verifyNoInteractions(refundsApi);
+  }
+
+  @Test
+  void refundPayment_refundsInFullKeyedByPaymentId() {
+    when(refundsApi.createRefundV1PaymentsPaymentIdRefundsPost(eq("pay_1"), any()))
+        .thenReturn(new RefundOut().id("ref_1").amountCents(1500));
+
+    RefundOutcome outcome = client.refundPayment("pay_1", 4L);
+
+    ArgumentCaptor<RefundCreate> request = ArgumentCaptor.forClass(RefundCreate.class);
+    verify(refundsApi).createRefundV1PaymentsPaymentIdRefundsPost(eq("pay_1"), request.capture());
+    assertThat(request.getValue().getIdempotencyKey()).isEqualTo("refund-pay_1");
+    assertThat(request.getValue().getAmountCents()).as("full refund").isNull();
+    assertThat(outcome).isEqualTo(new RefundOutcome(RefundOutcome.Status.REFUNDED, "ref_1"));
+  }
+
+  @Test
+  void refundPayment_nothingLeftToRefund_isAlreadyRefunded() {
+    when(refundsApi.createRefundV1PaymentsPaymentIdRefundsPost(eq("pay_1"), any()))
+        .thenThrow(httpError(HttpStatus.BAD_REQUEST, "refund_exceeds_payment"));
+
+    assertThat(client.refundPayment("pay_1", 4L).status())
+        .isEqualTo(RefundOutcome.Status.ALREADY_REFUNDED);
+  }
+
+  @Test
+  void refundPayment_otherBadRequestsAndFailures_areErrors() {
+    when(refundsApi.createRefundV1PaymentsPaymentIdRefundsPost(eq("pay_1"), any()))
+        .thenThrow(httpError(HttpStatus.BAD_REQUEST, "payment_not_refundable"))
+        .thenThrow(httpError(HttpStatus.NOT_FOUND, "not_found"))
+        .thenThrow(new ResourceAccessException("Read timed out"));
+
+    assertThat(client.refundPayment("pay_1", 4L).status()).isEqualTo(RefundOutcome.Status.ERROR);
+    assertThat(client.refundPayment("pay_1", 4L).status()).isEqualTo(RefundOutcome.Status.ERROR);
+    assertThat(client.refundPayment("pay_1", 4L).status()).isEqualTo(RefundOutcome.Status.ERROR);
+  }
+
+  @Test
+  void errorCode_readsMockPayErrorBodies() {
+    assertThat(PaymentServiceClient.errorCode("{\"error\":{\"code\":\"not_found\"}}"))
+        .isEqualTo("not_found");
+    assertThat(PaymentServiceClient.errorCode("{\"detail\":\"Invalid API key\"}")).isNull();
+    assertThat(PaymentServiceClient.errorCode("not json")).isNull();
+    assertThat(PaymentServiceClient.errorCode("")).isNull();
   }
 
   @Test

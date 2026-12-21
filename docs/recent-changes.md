@@ -9,6 +9,17 @@ keeps the older ones.
 
 ## 2026-12
 
+- **Cancelling a ticket now refunds it through MockPay.** Like purchase, `cancelTicket` is now a
+  saga:
+  1. validate under a row lock;
+  2. refund the purchase's MockPay payment in full, with no transaction open. The refund is keyed
+     `refund-<paymentId>`, so a retry or a concurrent cancel can't refund twice;
+  3. write the cancel.
+
+  If the refund fails, the API returns 502 (`RefundFailedException`) and the ticket stays `SOLD`.
+  Simulated purchases have nothing to refund. The `CANCEL` operation now records the refund id
+  instead of a fixed placeholder. Verified live: cancelling a $150.00 ticket refunded 15000 cents
+  in MockPay. See [Payment service integration](design-document.md#payment-service-integration-mockpay-rest-client).
 - **The payment client now calls MockPay over REST instead of gRPC.** The OpenAPI spec is saved in
   `api-specs/mockpay/openapi.json`, and `openapi-generator-maven-plugin` (pinned to 7.12.0 for
   Spring Boot 3.2) generates the client from it on every build.

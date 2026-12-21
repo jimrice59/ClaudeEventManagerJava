@@ -9,6 +9,7 @@ import com.eventmanager.dto.TicketResponse;
 import com.eventmanager.dto.TicketTransactionResponse;
 import com.eventmanager.exception.NoTicketsAvailableException;
 import com.eventmanager.exception.PaymentServiceUnavailableException;
+import com.eventmanager.exception.RefundFailedException;
 import com.eventmanager.exception.ResourceNotFoundException;
 import com.eventmanager.exception.TicketPaymentInProgressException;
 import com.eventmanager.model.Event;
@@ -21,6 +22,7 @@ import com.eventmanager.payment.PaymentCacheService;
 import com.eventmanager.payment.PaymentOutcome;
 import com.eventmanager.payment.PaymentOutcomeStatus;
 import com.eventmanager.payment.PaymentServiceClient;
+import com.eventmanager.payment.RefundOutcome;
 import com.eventmanager.repository.EventRepository;
 import com.eventmanager.repository.TicketOperationRepository;
 import com.eventmanager.repository.TicketRepository;
@@ -61,7 +63,18 @@ public class TicketService {
 
   private static final int MAX_PAGE_SIZE = 100;
   private static final String DEFAULT_PAYMENT_SERVICE = "Square";
-  private static final String DEFAULT_PAYMENT_CONFIRMATION_DETAILS = "payment confirmation 1234";
+
+  /** MockPay payment ids start with this; anything else on a PURCHASE has nothing to refund. */
+  private static final String MOCKPAY_PAYMENT_ID_PREFIX = "pay_";
+
+  /**
+   * CANCEL confirmation details when the purchase was simulated or predates MockPay, so no refund
+   * was made.
+   */
+  static final String NO_REFUND_DETAILS = "No refund: no MockPay payment for this purchase";
+
+  /** CANCEL confirmation details when MockPay had already refunded the whole payment. */
+  static final String ALREADY_REFUNDED_DETAILS = "Already refunded";
 
   private final TicketRepository ticketRepository;
   private final EventRepository eventRepository;
@@ -563,27 +576,100 @@ public class TicketService {
   private record PendingPayment(String paymentRequestId, BigDecimal purchasePrice, Long eventId) {}
 
   /**
-   * Cancels a purchased ticket. Requires the ticket to currently be SOLD (else {@link
-   * IllegalArgumentException}) and the caller's JWT-derived user id to match the ticket's existing
-   * user id (else {@link AccessDeniedException}) — only the buyer may cancel their own purchase.
-   * Moves the ticket back to AVAILABLE and clears its owner (so it can be reserved and sold again),
-   * records a CANCEL {@link TicketOperation}, and deletes the ticket's row from the Cassandra
-   * {@code tickets} table after commit.
+   * Cancels a purchased ticket and refunds it through MockPay. Requires the ticket to currently be
+   * SOLD (else {@link IllegalArgumentException}) and the caller's JWT-derived user id to match the
+   * ticket's existing user id (else {@link AccessDeniedException}): only the buyer may cancel their
+   * own purchase.
+   *
+   * <p>Like {@link #purchaseTicket(Long, String, String)}, this is a saga rather than one
+   * transaction, so no row lock or connection is held during the payment-service call:
+   *
+   * <ol>
+   *   <li>{@link #beginCancel} validates the ticket under a row lock and finds the MockPay payment
+   *       id on its most recent PURCHASE operation. Nothing is written.
+   *   <li>With no transaction open, {@link PaymentServiceClient#refundPayment} refunds that payment
+   *       in full, keyed {@code refund-<paymentId>}, so a retried cancel replays the same refund
+   *       instead of refunding twice. If the purchase was simulated or predates MockPay (its
+   *       confirmation id isn't a {@code pay_} id), there's nothing to refund and this step is
+   *       skipped. If the refund fails, {@link RefundFailedException} (502) is thrown and the
+   *       ticket stays SOLD.
+   *   <li>{@link #completeCancel} re-validates under the lock (a concurrent cancel may have won),
+   *       moves the ticket back to AVAILABLE, clears its owner, records a CANCEL {@link
+   *       TicketOperation} carrying the refund id, and deletes the ticket's row from the Cassandra
+   *       {@code tickets} table after commit.
+   * </ol>
    */
-  @Transactional
   public TicketResponse cancelTicket(Long id) {
     log.info("Cancelling ticket id={}", id);
+    TransactionTemplate txTemplate = new TransactionTemplate(transactionManager);
+    PendingCancel pending = txTemplate.execute(status -> beginCancel(id));
+
+    String refundDetails;
+    if (pending.paymentId() == null) {
+      refundDetails = NO_REFUND_DETAILS;
+      log.info("Ticket id={} has no MockPay payment to refund", id);
+    } else {
+      RefundOutcome refund = paymentServiceClient.refundPayment(pending.paymentId(), id);
+      refundDetails =
+          switch (refund.status()) {
+            case REFUNDED -> refund.refundId();
+            case ALREADY_REFUNDED -> ALREADY_REFUNDED_DETAILS;
+            case ERROR -> throw new RefundFailedException(id);
+          };
+    }
+
+    TicketResponse response =
+        txTemplate.execute(
+            status -> completeCancel(id, pending.userId(), refundDetails, pending.paymentId()));
+    log.info("Cancelled ticket id={} for user id={}: {}", id, pending.userId(), refundDetails);
+    return response;
+  }
+
+  /**
+   * Txn 1 of the cancel saga, under a row lock: validates that the caller can cancel, and returns
+   * the MockPay payment id to refund, or null if the purchase wasn't a MockPay payment. Writes
+   * nothing. Not {@code @Transactional}; see {@link #beginPayment}.
+   */
+  private PendingCancel beginCancel(Long id) {
     Ticket ticket = lockTicketOrThrow(id);
     Long userId = currentUserId();
+    cancel(ticket, userId);
+    String paymentId =
+        ticketOperationRepository
+            .findFirstByTicketIdAndOperationOrderByIdDesc(id, TicketOperationType.PURCHASE)
+            .map(TicketOperation::getPaymentConfirmationDetails)
+            .filter(details -> details.startsWith(MOCKPAY_PAYMENT_ID_PREFIX))
+            .orElse(null);
+    return new PendingCancel(userId, paymentId);
+  }
+
+  /**
+   * Txn 2 of the cancel saga, under a row lock: re-validates (the ticket may have been cancelled
+   * concurrently while the refund ran), then moves it back to AVAILABLE and records the CANCEL.
+   */
+  private TicketResponse completeCancel(
+      Long id, Long userId, String refundDetails, String refundedPaymentId) {
+    Ticket ticket = lockTicketOrThrow(id);
     cancel(ticket, userId);
     ticket.setStatus(TicketStatus.AVAILABLE);
     ticket.setUserId(null);
     Ticket saved = ticketRepository.save(ticket);
-    recordOperation(saved, TicketOperationType.CANCEL, userId);
+    recordOperation(
+        saved,
+        TicketOperationType.CANCEL,
+        userId,
+        DEFAULT_PAYMENT_SERVICE,
+        refundDetails,
+        null,
+        refundedPaymentId);
     removeCancelledTicketFromCassandra(saved.getId());
-    log.info("Cancelled ticket id={} for user id={}", saved.getId(), userId);
     return toResponse(saved);
   }
+
+  /**
+   * Data carried from {@link #beginCancel} to the refund call and on to {@link #completeCancel}.
+   */
+  private record PendingCancel(Long userId, String paymentId) {}
 
   /**
    * Releases the caller's reservation by deleting their Redis hold, so the ticket is available to
@@ -624,27 +710,6 @@ public class TicketService {
       throw new AccessDeniedException(
           "Ticket " + ticket.getId() + " was purchased by a different user");
     }
-  }
-
-  /**
-   * Records a CANCEL against a ticket (the only caller left using this overload — purchase outcomes
-   * go through {@link #recordOperation(Ticket, TicketOperationType, Long, String, PaymentOutcome)}
-   * below, since those have real payment info to record). One row synchronously in Postgres (the
-   * source of truth), then a best-effort async copy in Cassandra via CassandraAsyncWriter — the
-   * same dual-write pattern events/performers use, unlike the ticket-backup-on-delete path which is
-   * synchronous. {@code purchasePrice} is always the ticket's event's current {@code ticketPrice};
-   * {@code paymentService}/ {@code paymentConfirmationDetails} are fixed defaults since cancelling
-   * doesn't call the payment service (no refund flow exists yet).
-   */
-  private void recordOperation(Ticket ticket, TicketOperationType type, Long userId) {
-    recordOperation(
-        ticket,
-        type,
-        userId,
-        DEFAULT_PAYMENT_SERVICE,
-        DEFAULT_PAYMENT_CONFIRMATION_DETAILS,
-        null,
-        null);
   }
 
   /**

@@ -2,6 +2,7 @@ package com.eventmanager.grpcserver;
 
 import com.eventmanager.exception.NoTicketsAvailableException;
 import com.eventmanager.exception.PaymentServiceUnavailableException;
+import com.eventmanager.exception.RefundFailedException;
 import com.eventmanager.exception.ResourceNotFoundException;
 import com.eventmanager.exception.TicketPaymentInProgressException;
 import io.grpc.Status;
@@ -60,6 +61,8 @@ final class GrpcExceptionMapper {
           // 502-equivalent: the payment-service call itself failed; the ticket is left PAYING.
           case PaymentServiceUnavailableException ex ->
               Status.UNAVAILABLE.withDescription(ex.getMessage());
+          // 502-equivalent: the refund on cancel failed; the ticket is still SOLD.
+          case RefundFailedException ex -> Status.UNAVAILABLE.withDescription(ex.getMessage());
           // 400-equivalent: every other ticket-status-machine validation failure (wrong status
           // for the requested transition) throws this — see ticket-status-state-machine.md.
           case IllegalArgumentException ex ->

@@ -85,6 +85,13 @@ class GlobalExceptionHandlerTest {
   }
 
   @Test
+  void handleRefundFailed_returns502() {
+    RefundFailedException ex = new RefundFailedException(5L);
+
+    assertError(handler.handleRefundFailed(ex), HttpStatus.BAD_GATEWAY, ex.getMessage());
+  }
+
+  @Test
   void handleBadCredentials_returns401WithoutSayingWhichPartWasWrong() {
     assertError(
         handler.handleBadCredentials(new BadCredentialsException("no such user alice")),

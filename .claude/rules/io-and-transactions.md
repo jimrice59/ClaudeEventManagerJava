@@ -42,7 +42,7 @@ All service methods are explicitly annotated — no implicit transaction boundar
 
 Cassandra writes in `PerformerService` and `EventService` happen after the JPA call and are outside the Postgres transaction boundary. A Cassandra failure after Postgres commits is not rolled back — accepted limitation of dual-store without a distributed transaction coordinator.
 
-**Two deliberate exceptions to "every service method is `@Transactional`-annotated"**, both in
+**Three deliberate exceptions to "every service method is `@Transactional`-annotated"**, all in
 `TicketService`. The smaller one is `reserveAvailableTicket`: it may back off and retry (see
 ticket-status-state-machine.md), so it runs each attempt as its own short `TransactionTemplate`
 transaction rather than holding one connection open across the backoff sleeps. The main one is
@@ -56,7 +56,7 @@ flight. Those two methods are plain, unannotated private methods invoked via sel
 inside the `TransactionTemplate` lambda — `@Transactional` would silently do nothing there anyway,
 since self-invocation bypasses the Spring AOP proxy the annotation relies on, the same reason
 `@Async` requires a different bean (see above). See payment-service.md and
-docs/payment-service-integration.md, "Why two transactions instead of one".
+docs/payment-service-integration.md, "Why two transactions instead of one". `cancelTicket` follows the same shape for its MockPay refund: `beginCancel` validates, the refund runs with no transaction open, and `completeCancel` writes.
 
 **Row locks in ticket transitions:** the Postgres transitions (the purchase saga and cancel; reserving and releasing are Redis holds, see reservation-holds.md) load the ticket with
 `SELECT ... FOR UPDATE` (`TicketRepository.findByIdForUpdate`), so the lock lives exactly as long as

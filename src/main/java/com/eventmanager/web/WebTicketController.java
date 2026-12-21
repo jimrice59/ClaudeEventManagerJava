@@ -3,6 +3,7 @@ package com.eventmanager.web;
 import com.eventmanager.dto.PagedResponse;
 import com.eventmanager.dto.TicketResponse;
 import com.eventmanager.exception.PaymentServiceUnavailableException;
+import com.eventmanager.exception.RefundFailedException;
 import com.eventmanager.exception.ReservationsUnavailableException;
 import com.eventmanager.exception.TicketPaymentInProgressException;
 import com.eventmanager.model.TicketStatus;
@@ -154,8 +155,8 @@ public class WebTicketController {
     log.debug("Received request to cancel ticket id={} (web UI)", id);
     try {
       ticketService.cancelTicket(id);
-      redirectAttrs.addFlashAttribute("successMessage", "Ticket cancelled.");
-    } catch (IllegalArgumentException | AccessDeniedException ex) {
+      redirectAttrs.addFlashAttribute("successMessage", "Ticket cancelled and refunded.");
+    } catch (IllegalArgumentException | AccessDeniedException | RefundFailedException ex) {
       log.warn("Cancel failed for ticket id={}: {}", id, ex.getMessage());
       redirectAttrs.addFlashAttribute("errorMessage", ex.getMessage());
     }

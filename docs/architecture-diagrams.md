@@ -138,7 +138,8 @@ stateDiagram-v2
     PAYING --> AVAILABLE: payment DECLINED, Txn 2<br/>(userId cleared, PAYMENT_DECLINED operation)
     PAYING --> PAYING: payment call fails (502)<br/>ticket stays PAYING
 
-    SOLD --> AVAILABLE: cancel by owner<br/>(userId cleared, CANCEL operation)
+    SOLD --> AVAILABLE: cancel by owner, after a MockPay refund<br/>(userId cleared, CANCEL operation with the refund id)
+    SOLD --> SOLD: refund fails (502)
 
     note right of RESERVED
         Redis only.

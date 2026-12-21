@@ -62,6 +62,12 @@ public class GlobalExceptionHandler {
         .body(new ErrorResponse(HttpStatus.BAD_GATEWAY.value(), ex.getMessage()));
   }
 
+  @ExceptionHandler(RefundFailedException.class)
+  public ResponseEntity<ErrorResponse> handleRefundFailed(RefundFailedException ex) {
+    return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+        .body(new ErrorResponse(HttpStatus.BAD_GATEWAY.value(), ex.getMessage()));
+  }
+
   @ExceptionHandler(BadCredentialsException.class)
   public ResponseEntity<ErrorResponse> handleBadCredentials(BadCredentialsException ex) {
     return ResponseEntity.status(HttpStatus.UNAUTHORIZED)

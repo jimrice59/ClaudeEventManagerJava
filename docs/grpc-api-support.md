@@ -41,7 +41,7 @@ REST. No token is required for public calls; an invalid or expired token is reje
 | `ReserveTicket` | authenticated | `AVAILABLE` → `RESERVED` |
 | `ReleaseTicket` | authenticated | `RESERVED` → `AVAILABLE` |
 | `PurchaseTicket` | authenticated | `RESERVED` → `PAYING` → `SOLD`/`AVAILABLE`, via the payment-service saga |
-| `CancelTicket` | authenticated | `SOLD` → `AVAILABLE` |
+| `CancelTicket` | authenticated | `SOLD` → `AVAILABLE`, after a MockPay refund (`UNAVAILABLE` if the refund fails; the ticket stays `SOLD`) |
 
 Ticket actions are gated by ownership inside `TicketService` (the caller must be the user who
 reserved/bought the ticket), not by role — the same rule the REST API enforces.

@@ -37,7 +37,7 @@ AVAILABLE◄────────────────┘            hold 
 | RESERVED → AVAILABLE | `releaseTicket(id)`, **or the hold's TTL lapsing** | the caller holds it (not held / expired → 400) | the hold's user is the caller (else 403) | hold deleted; Postgres unchanged |
 | RESERVED → PAYING | `purchaseTicket(id, paymentToken, paymentRequestId)` — Txn 1 (`beginPayment`) | status is `AVAILABLE` and the caller holds it (no hold → 400), **else 409 if already `PAYING`** (a concurrent attempt is in flight — see below) | the hold's user is the caller (else 403) | status = `PAYING`, `userId` = caller; `paymentRequestId` stamped (caller-supplied or generated); the hold is deleted after this commits |
 | PAYING → SOLD / AVAILABLE | same call, Txn 2 (`completePayment`), after the payment call returns | n/a (status is already `PAYING` from Txn 1) | n/a | APPROVED → `SOLD`, `datePurchased` stamped to now, records `PURCHASE`; DECLINED → `AVAILABLE` + `userId=null` (`datePurchased` untouched), records `PAYMENT_DECLINED`; call failure (timeout/connection error) → **ticket stays `PAYING`**, no operation recorded, throws `PaymentServiceUnavailableException` (502) |
-| SOLD → AVAILABLE | `cancelTicket(id)` | status is `SOLD` | caller's id equals ticket's `userId` | `userId` = `null`, status = `AVAILABLE`; records a `CANCEL` `TicketOperation` |
+| SOLD → AVAILABLE | `cancelTicket(id)`: Txn 1 (`beginCancel`) validates, the MockPay refund runs with no transaction open, Txn 2 (`completeCancel`) re-validates and writes | status is `SOLD` | caller's id equals ticket's `userId` | the purchase's MockPay payment is refunded in full (nothing to refund for a simulated purchase); `userId` = `null`, status = `AVAILABLE`; records a `CANCEL` `TicketOperation` carrying the refund id. Refund failure → `RefundFailedException` (502), **ticket stays `SOLD`**, nothing recorded |
 
 - **The PAYING→409 check is distinct from the generic "not RESERVED" 400**: `beginPayment` checks
   `status == PAYING` first and throws `TicketPaymentInProgressException` (409 — a conflict with an
@@ -80,8 +80,13 @@ AVAILABLE◄────────────────┘            hold 
   `SELECT ... FOR UPDATE` row lock on reserve (which had fixed a race where concurrent reserves of
   one ticket all returned 200), and `FOR UPDATE SKIP LOCKED` for reserve-next. Under holds, Redis's
   `SET NX` is the arbiter: of concurrent reserves of one ticket, exactly one wins.
+- **`cancelTicket` is a saga too** (since 2026-12-20): validating, refunding and writing are
+  separate steps, so no row lock is held during the MockPay refund call. The refund is keyed
+  `refund-<paymentId>` (the payment id comes from the ticket's latest `PURCHASE` operation), so two
+  concurrent cancels produce one refund, and the loser's second transaction gets the usual 400 (no
+  longer `SOLD`). See payment-service.md.
 - **Postgres row locks still guard the purchase saga and cancel**: `beginPayment`,
-  `completePayment`, and `cancelTicket` load the ticket via `lockTicketOrThrow` →
+  `completePayment`, `beginCancel` and `completeCancel` load the ticket via `lockTicketOrThrow` →
   `TicketRepository.findByIdForUpdate` (`SELECT ... FOR UPDATE`, held only within each short
   transaction, never across the payment-service call). Without it, `beginPayment`'s `PAYING`→409
   guard was racy. Reproduced against Postgres: 5 concurrent purchases of one ticket → **3× 200 and
@@ -140,9 +145,8 @@ avoided here: (1) `beginPayment`/`completePayment` mutate and re-save the *same*
 instance across both saga transactions, so an `ArgumentCaptor` on `ticketRepository.save` can't
 distinguish the two calls' intermediate states (both captured references alias the final mutated
 object by the time assertions run) — only call count and the final returned `TicketResponse` are
-asserted, not per-call captured state; (2) the `cancelTicket` test's existing assertions
-(`paymentService == "Square"`, `paymentConfirmationDetails == "payment confirmation 1234"`) are
-unaffected by this change, since `cancelTicket` still goes through the original 3-arg
-`recordOperation(ticket, type, userId)` overload with the same hardcoded defaults — only the
-purchase path's `recordOperation(ticket, type, userId, paymentRequestId, outcome)` overload uses
-real payment data.
+asserted, not per-call captured state; (2) `cancelTicket` covers a purchase with no MockPay
+payment (no refund call, `NO_REFUND_DETAILS` recorded), a refund recorded as the CANCEL's
+confirmation id with the payment id as its token, an already-refunded payment (still cancels),
+a failed refund (`RefundFailedException`, ticket still `SOLD`, nothing saved), a simulated purchase
+(no refund call), and no refund call on any of the 400/403/404 paths.

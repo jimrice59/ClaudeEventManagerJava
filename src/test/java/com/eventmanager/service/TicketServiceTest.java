@@ -19,6 +19,7 @@ import com.eventmanager.dto.TicketResponse;
 import com.eventmanager.dto.TicketTransactionResponse;
 import com.eventmanager.exception.NoTicketsAvailableException;
 import com.eventmanager.exception.PaymentServiceUnavailableException;
+import com.eventmanager.exception.RefundFailedException;
 import com.eventmanager.exception.ResourceNotFoundException;
 import com.eventmanager.exception.TicketPaymentInProgressException;
 import com.eventmanager.model.Event;
@@ -33,6 +34,7 @@ import com.eventmanager.payment.PaymentCacheService;
 import com.eventmanager.payment.PaymentOutcome;
 import com.eventmanager.payment.PaymentOutcomeStatus;
 import com.eventmanager.payment.PaymentServiceClient;
+import com.eventmanager.payment.RefundOutcome;
 import com.eventmanager.repository.EventRepository;
 import com.eventmanager.repository.TicketOperationRepository;
 import com.eventmanager.repository.TicketRepository;
@@ -811,7 +813,7 @@ class TicketServiceTest {
   // --- cancelTicket ---
 
   @Test
-  void cancelTicket_succeedsWhenSoldToSameUser() {
+  void cancelTicket_succeedsWithoutARefundWhenThereIsNoMockPayPayment() {
     ticket.setStatus(TicketStatus.SOLD);
     ticket.setUserId(42L);
     when(ticketRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(ticket));
@@ -837,11 +839,94 @@ class TicketServiceTest {
     assertThat(recorded.getOperation()).isEqualTo(TicketOperationType.CANCEL);
     assertThat(recorded.getPurchasePrice()).isEqualByComparingTo("99.99");
     assertThat(recorded.getPaymentService()).isEqualTo("Square");
-    assertThat(recorded.getPaymentConfirmationDetails()).isEqualTo("payment confirmation 1234");
+    assertThat(recorded.getPaymentConfirmationDetails()).isEqualTo(TicketService.NO_REFUND_DETAILS);
+    // No PURCHASE operation with a MockPay payment id, so nothing to refund.
+    verify(paymentServiceClient, never()).refundPayment(any(), any());
     verify(cassandraAsyncWriter).saveTicketOperation(any(CassandraTicketOperation.class));
     // The sold ticket's Cassandra row is deleted, not updated.
     verify(cassandraAsyncWriter).deleteTicket(eq(1L), any(java.time.Instant.class));
     verify(cassandraAsyncWriter, never()).saveTicket(any(), any());
+  }
+
+  @Test
+  void cancelTicket_refundsTheMockPayPaymentThenRecordsTheRefundId() {
+    stubSoldTicketWithPurchase("pay_77");
+    when(paymentServiceClient.refundPayment("pay_77", 1L))
+        .thenReturn(new RefundOutcome(RefundOutcome.Status.REFUNDED, "ref_9"));
+    when(ticketRepository.save(any(Ticket.class))).thenAnswer(inv -> inv.getArgument(0));
+    when(ticketOperationRepository.save(any(TicketOperation.class)))
+        .thenAnswer(inv -> inv.getArgument(0));
+
+    TicketResponse result = ticketService.cancelTicket(1L);
+
+    assertThat(result.getStatus()).isEqualTo(TicketStatus.AVAILABLE);
+    ArgumentCaptor<TicketOperation> captor = ArgumentCaptor.forClass(TicketOperation.class);
+    verify(ticketOperationRepository).save(captor.capture());
+    assertThat(captor.getValue().getOperation()).isEqualTo(TicketOperationType.CANCEL);
+    assertThat(captor.getValue().getPaymentConfirmationDetails()).isEqualTo("ref_9");
+    assertThat(captor.getValue().getIdempotencyToken()).isEqualTo("pay_77");
+  }
+
+  @Test
+  void cancelTicket_stillCancelsWhenThePaymentWasAlreadyRefunded() {
+    stubSoldTicketWithPurchase("pay_77");
+    when(paymentServiceClient.refundPayment("pay_77", 1L))
+        .thenReturn(new RefundOutcome(RefundOutcome.Status.ALREADY_REFUNDED, null));
+    when(ticketRepository.save(any(Ticket.class))).thenAnswer(inv -> inv.getArgument(0));
+    when(ticketOperationRepository.save(any(TicketOperation.class)))
+        .thenAnswer(inv -> inv.getArgument(0));
+
+    TicketResponse result = ticketService.cancelTicket(1L);
+
+    assertThat(result.getStatus()).isEqualTo(TicketStatus.AVAILABLE);
+    ArgumentCaptor<TicketOperation> captor = ArgumentCaptor.forClass(TicketOperation.class);
+    verify(ticketOperationRepository).save(captor.capture());
+    assertThat(captor.getValue().getPaymentConfirmationDetails())
+        .isEqualTo(TicketService.ALREADY_REFUNDED_DETAILS);
+  }
+
+  @Test
+  void cancelTicket_leavesTheTicketSoldWhenTheRefundFails() {
+    stubSoldTicketWithPurchase("pay_77");
+    when(paymentServiceClient.refundPayment("pay_77", 1L))
+        .thenReturn(new RefundOutcome(RefundOutcome.Status.ERROR, null));
+
+    assertThatThrownBy(() -> ticketService.cancelTicket(1L))
+        .isInstanceOf(RefundFailedException.class)
+        .hasMessageContaining("still SOLD");
+    assertThat(ticket.getStatus()).isEqualTo(TicketStatus.SOLD);
+    assertThat(ticket.getUserId()).isEqualTo(42L);
+    verify(ticketRepository, never()).save(any());
+    verify(ticketOperationRepository, never()).save(any());
+    verify(cassandraAsyncWriter, never()).deleteTicket(any(), any());
+  }
+
+  @Test
+  void cancelTicket_skipsTheRefundForASimulatedPurchase() {
+    stubSoldTicketWithPurchase("SIMULATED-1234");
+    when(ticketRepository.save(any(Ticket.class))).thenAnswer(inv -> inv.getArgument(0));
+    when(ticketOperationRepository.save(any(TicketOperation.class)))
+        .thenAnswer(inv -> inv.getArgument(0));
+
+    assertThat(ticketService.cancelTicket(1L).getStatus()).isEqualTo(TicketStatus.AVAILABLE);
+    verify(paymentServiceClient, never()).refundPayment(any(), any());
+  }
+
+  /** A SOLD ticket owned by alice (id 42), whose latest PURCHASE has this confirmation id. */
+  private void stubSoldTicketWithPurchase(String confirmationId) {
+    ticket.setStatus(TicketStatus.SOLD);
+    ticket.setUserId(42L);
+    when(ticketRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(ticket));
+    when(userRepository.findByUsername("alice")).thenReturn(Optional.of(alice));
+    when(ticketOperationRepository.findFirstByTicketIdAndOperationOrderByIdDesc(
+            1L, TicketOperationType.PURCHASE))
+        .thenReturn(
+            Optional.of(
+                TicketOperation.builder()
+                    .operation(TicketOperationType.PURCHASE)
+                    .paymentConfirmationDetails(confirmationId)
+                    .build()));
+    authenticateAs("alice");
   }
 
   @Test
@@ -858,6 +943,7 @@ class TicketServiceTest {
         .hasMessageContaining("SOLD");
     verify(ticketRepository, never()).save(any());
     verify(ticketOperationRepository, never()).save(any());
+    verify(paymentServiceClient, never()).refundPayment(any(), any());
   }
 
   @Test
@@ -873,6 +959,7 @@ class TicketServiceTest {
         .isInstanceOf(AccessDeniedException.class);
     verify(ticketRepository, never()).save(any());
     verify(ticketOperationRepository, never()).save(any());
+    verify(paymentServiceClient, never()).refundPayment(any(), any());
   }
 
   @Test
@@ -886,6 +973,7 @@ class TicketServiceTest {
         .hasMessageContaining("Ticket");
     verify(ticketRepository, never()).save(any());
     verify(ticketOperationRepository, never()).save(any());
+    verify(paymentServiceClient, never()).refundPayment(any(), any());
   }
 
   // --- createAvailableTickets ---
