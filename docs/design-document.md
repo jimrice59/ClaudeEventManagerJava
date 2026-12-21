@@ -934,6 +934,8 @@ over REST. See docs/payment-service-integration.md for the full design.
   of the generated models.
 - **`PaymentCacheService`:** see docs/payment-service-integration.md, "Redis caching", for the
   cache keys and TTLs involved in reconciling a stuck `PAYING` ticket.
+- **Webhooks (planned, not implemented):** purchases and cancels stay synchronous; MockPay's
+  webhooks would only settle stuck `PAYING` tickets and the cancel gap. See docs/payment-webhooks.md.
 - **`TicketPaymentInProgressException`** (409) and **`PaymentServiceUnavailableException`** (502):
   see **Exception handling** above.
 

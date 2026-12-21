@@ -186,11 +186,11 @@ A second cancel returned 400.
 ## What's out of scope here
 
 - **Partial refunds**: every refund is for the whole remaining amount.
-
-
 - **Automatic reconciliation sweep** — described above, not implemented.
 - **Webhooks**: MockPay can deliver payment and refund events to a registered endpoint. Purchases
-  here are synchronous, so nothing registers one.
+  here are synchronous, so nothing registers one. They'd be the backstop for stuck `PAYING` tickets
+  and the cancel gap; see [payment-webhooks.md](payment-webhooks.md) for the design and
+  implementation spec.
 - **TLS between this application and the payment service**: the client calls MockPay over plain
   HTTP on localhost, matching every other local infrastructure connection in this project
   (Postgres, Redis, Cassandra and Kafka are all unencrypted here too). A real deployment would use

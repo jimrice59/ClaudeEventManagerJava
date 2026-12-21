@@ -9,6 +9,11 @@ keeps the older ones.
 
 ## 2026-12
 
+- **Spec for MockPay webhooks (not implemented).** Explains why purchases stay synchronous and
+  webhooks would only settle stuck `PAYING` tickets and the cancel gap. Specifies the signed
+  endpoint, deduplication, the ticket changes, and tests. See
+  [payment-webhooks.md](payment-webhooks.md); `.claude/rules/payment-webhooks.md` holds the rules
+  an implementation must follow.
 - **Cancelling a ticket now refunds it through MockPay.** Like purchase, `cancelTicket` is now a
   saga:
   1. validate under a row lock;

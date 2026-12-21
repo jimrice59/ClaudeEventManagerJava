@@ -113,6 +113,8 @@ own gRPC server on port 9091 is unrelated; see grpc-api-server.md.)
 - **`TicketPaymentInProgressException`** (409), **`PaymentServiceUnavailableException`** (502) and
   **`RefundFailedException`** (502, cancel only), in `com.eventmanager.exception`.
 
+**Webhooks** are not used yet; the plan is in docs/payment-webhooks.md and payment-webhooks.md.
+
 ## Running against MockPay
 
 MockPay listens on `127.0.0.1:8000`. Test tokens: `tok_visa` (approved), `tok_decline`,
