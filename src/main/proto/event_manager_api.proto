@@ -11,9 +11,7 @@ import "google/protobuf/empty.proto";
 // gRPC transport for this application's own API (events/tickets here; see venue_api.proto and
 // performer_api.proto for venues/performers), alongside the REST API (/api/v1/**) and the
 // Thymeleaf web UI (/ui/**) — all three call the same service layer (EventService,
-// TicketService, VenueService, PerformerService). See docs/grpc-api-exposure.md and
-// payment-service-grpc.md (a separate, unrelated gRPC client this application makes *to* an
-// external payment service).
+// TicketService, VenueService, PerformerService). See docs/grpc-api-exposure.md.
 //
 // Auth: send a custom JWT (the same one POST /api/v1/auth/login returns) as gRPC metadata
 // "authorization: Bearer <token>". Public RPCs work with no token and return the same data

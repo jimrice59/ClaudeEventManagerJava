@@ -25,7 +25,7 @@ stack.
 | Web UI | Thymeleaf + Bootstrap 5 (session-based) |
 | SPA | React 19 + TypeScript + Vite (JWT-based, separate from the Thymeleaf UI) |
 | RPC — server | gRPC server (plain grpc-java, port 9091) — a second, binary-wire-format transport for the same domain API as REST |
-| RPC — client | gRPC client to an external payment service (ticket purchase only) — unrelated to, and the opposite direction of, the RPC server above |
+| Payment client | REST client to the MockPay payment service (ticket purchase only), generated from its OpenAPI spec (`api-specs/mockpay/openapi.json`) by openapi-generator |
 | Transport security | TLS for both HTTP and gRPC, off by default (`server.ssl.*` / `grpc-api.tls.*`); `certs/generate-dev-certs.sh` generates a matching local dev cert for both |
 | Observability | Micrometer + Prometheus + Grafana |
 | Docs | springdoc-openapi / Swagger UI |
@@ -47,12 +47,12 @@ stack.
   purchase itself still locks the ticket's row, so simultaneous purchases can't charge twice.
 - **Event browsing** filters by venue, performer, and date range in any combination.
 - **Purchasing a ticket is a saga, not a single write.** `purchaseTicket` moves the ticket to
-  `PAYING`, calls an external payment service over gRPC (deadline 120s) with no database
+  `PAYING`, charges it through the MockPay payment service's REST API (timeout 120s) with no database
   transaction open during that call, then resolves to `SOLD` (stamping `datePurchased`) on
   approval or back to `AVAILABLE` on decline. If the call itself fails, the ticket is deliberately
   left `PAYING` rather than guessed at; nothing reconciles it automatically yet. For local
   development, `PAYMENT_SERVICE_ENABLED=false` skips the call and approves every purchase — see
-  payment-service-grpc.md and docs/payment-service-integration.md.
+  payment-service.md and docs/payment-service-integration.md.
 - **Deleting an event archives only its `SOLD` tickets to Cassandra**, synchronously, before every
   ticket for that event (regardless of status) is deleted from Postgres — a ticket is never
   permanently removed without a confirmed archive existing first, but `AVAILABLE`/`RESERVED`/
@@ -66,8 +66,7 @@ stack.
   every ticket transition, reusing the same custom JWT (sent as `authorization: Bearer <token>`
   metadata instead of an HTTP header) and the same `ROLE_ADMIN` gate as REST, just enforced by a
   hand-written interceptor/helper (`JwtServerInterceptor`, `GrpcCallSupport`) instead of Spring
-  Security filters — see docs/grpc-api-support.md. This is unrelated to — and in the opposite
-  direction from — this app's own use of gRPC as a *client* to the payment service above.
+  Security filters — see docs/grpc-api-support.md.
 
 ### What is a Spring Boot application?
 
@@ -102,8 +101,9 @@ new HTML page from the server on every navigation (which is what the Thymeleaf U
 
 | Path | What's there |
 |---|---|
-| `src/main/java/com/eventmanager/` | The Spring Boot backend — controllers, services, repositories, `grpcserver/` (gRPC API server), `payment/`/`config/PaymentGrpcConfig.java` (payment-service gRPC client), `cassandra/` (secondary-store entities/repos) |
-| `src/main/proto/` | Protobuf definitions — `event_manager_api.proto`/`venue_api.proto`/`performer_api.proto` (this app's own gRPC API) and `payment_service.proto` (the payment-service client contract) |
+| `src/main/java/com/eventmanager/` | The Spring Boot backend — controllers, services, repositories, `grpcserver/` (gRPC API server), `payment/`/`config/MockPayClientConfig.java` (MockPay payment client), `cassandra/` (secondary-store entities/repos) |
+| `src/main/proto/` | Protobuf definitions — `event_manager_api.proto`/`venue_api.proto`/`performer_api.proto` (this app's own gRPC API) |
+| `api-specs/mockpay/` | `openapi.json`, the MockPay payment service's OpenAPI spec; the payment client is generated from it at build time |
 | `src/main/resources/` | `application.yml` (+ `-dev`/`-test` profiles), Thymeleaf templates, static assets |
 | `frontend/` | Standalone Vite + React + TypeScript SPA, independent of the Thymeleaf UI |
 | `k8s/deployment.yml` | Kubernetes `Secret`/`ConfigMap`/`Deployment`/`Service` manifests (REST + gRPC Service ports) |
@@ -124,9 +124,11 @@ new HTML page from the server on every navigation (which is what the Thymeleaf U
 | `traefik` | Optional reverse proxy/load balancer, behind the `traefik` profile |
 | `prometheus`, `grafana` | Metrics scraping + dashboards |
 
-There is no payment-service container. `PaymentGrpcConfig`'s channel is lazy, so the app starts
-fine without one, and `docker-compose.yml` sets `PAYMENT_SERVICE_ENABLED=false` by default so
-purchases are simulated (always approved, nobody charged) instead of failing. After changing backend
+There is no payment-service container. The MockPay client opens no connection until a purchase, so
+the app starts fine without one, and `docker-compose.yml` sets `PAYMENT_SERVICE_ENABLED=false` by
+default so purchases are simulated (always approved, nobody charged) instead of failing.
+`PAYMENT_SERVICE_ENABLED=true docker compose up -d app` charges through MockPay running on the host
+(port 8000). After changing backend
 code, run `docker compose up -d --build app`: plain `up -d` keeps running the previously built image.
 See build-and-run.md for the full command reference.
 
@@ -171,7 +173,7 @@ See build-and-run.md for the full command reference.
   linking to the design-document section that describes it.
 - **`docs/`** — 25 other supplementary docs, roughly grouped:
   - *What's actually built* — `architecture-diagrams.md` (Mermaid diagrams: system context, layers, security filter chains, ticket lifecycle, reserve-and-purchase sequence, write paths, Docker Compose), `grpc-api-support.md`/`grpc-api-exposure.md` (this app's own gRPC
-    server), `payment-service-integration.md` (the payment-service gRPC client and purchase saga),
+    server), `payment-service-integration.md` (the MockPay payment client and purchase saga),
     `cassandra-queries.md`, `kafka-consumer-guide.md`/`kafka-messages.md`/`kafka-topic-creation.md`.
   - *Design memos and alternatives explored, not (or not fully) implemented* —
     `redis-reservation-holds.md` (Redis-backed ticket holds instead of Postgres row-locking),
@@ -189,7 +191,7 @@ See build-and-run.md for the full command reference.
 
 ### Current State
 
-335/335 backend tests passing (as of 2026-12-16). The most recent work:
+341/341 backend tests passing (as of 2026-12-20). The most recent work:
 - **Combinable event filters:** venue, performer and date range, with events listed in date order.
 - **"Reserve the next available ticket"** for an event, in REST, gRPC and the React UI.
 - **Concurrency fixes:** row locks fixed races that let simultaneous reserves or purchases of one
@@ -198,6 +200,6 @@ See build-and-run.md for the full command reference.
 - **Error handling:** 400s instead of 500s for malformed request parameters.
 - **React checkout:** an inline checkout panel with clear outcomes for each payment result.
 
-Earlier work added this app's own gRPC API server, the payment-service gRPC client and its
-two-transaction purchase saga, a Cassandra sold-tickets-only archive sweep on event deletion, and
+Earlier work added this app's own gRPC API server, the payment-service client (gRPC at first,
+now MockPay over REST) and its two-transaction purchase saga, a Cassandra sold-tickets-only archive sweep on event deletion, and
 optional TLS for both the HTTP and gRPC listeners.

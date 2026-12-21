@@ -26,18 +26,18 @@ failure.
 
 A naive implementation would wrap `purchaseTicket` in one `@Transactional` method: validate, call
 the payment service, then update the row — all inside one database transaction. With a
-120-second gRPC deadline, that pins a HikariCP connection (and a row lock on the ticket) for up to
+120-second payment-service timeout, that pins a HikariCP connection (and a row lock on the ticket) for up to
 120 seconds per in-flight purchase; a handful of concurrent purchases would exhaust the connection
 pool and stall unrelated requests.
 
-Instead, `TicketService.purchaseTicket` runs a **saga**: two short transactions with the gRPC call
+Instead, `TicketService.purchaseTicket` runs a **saga**: two short transactions with the payment-service call
 in between, with no ambient transaction open while the call is in flight:
 
 1. **`beginPayment`** (its own transaction via `TransactionTemplate`): re-validates RESERVED +
    ownership (the same check `sell()` has always done), stamps a `paymentRequestId`, commits
-   RESERVED→PAYING, and returns the ticket's purchase price so the gRPC call doesn't need a second
+   RESERVED→PAYING, and returns the ticket's purchase price so the payment call doesn't need a second
    read.
-2. **The gRPC call itself** — no transaction open at all.
+2. **The payment-service call itself** (`POST /v1/payments` to MockPay), with no transaction open.
 3. **`completePayment`** (its own transaction): re-reads the ticket, commits PAYING→SOLD (APPROVED)
    or PAYING→AVAILABLE (DECLINED), and records the outcome as a `TicketOperation`.
 
@@ -50,41 +50,54 @@ short transactions in one method with slow I/O in between," and it's also what m
 testable with plain Mockito mocks — no real `PlatformTransactionManager` is needed, since the test
 only needs `getTransaction`/`commit`/`rollback` to be callable, not to do anything.
 
-## Payment-service contract (gRPC)
+## Payment-service contract (MockPay REST API)
 
-Defined in `src/main/proto/payment_service.proto`:
+The payment service is **MockPay**, a local mock modelled on Square. Its OpenAPI 3.1 spec is
+checked in at `api-specs/mockpay/openapi.json` (downloaded from the service's `/openapi.json`), and
+`openapi-generator-maven-plugin` generates a Spring `RestClient`-based client from it on every
+build; see `.claude/rules/payment-service.md` for the codegen details. Until 2026-12-20 the
+contract was a gRPC `payment_service.proto` that no real service implemented; it was removed when
+the client moved to MockPay.
 
-```protobuf
-service PaymentService {
-  rpc PurchaseTicket(PurchaseTicketRequest) returns (PaymentResponse);
-  rpc GetPaymentStatus(GetPaymentStatusRequest) returns (PaymentResponse);
-}
+A purchase is one call:
 
-message PurchaseTicketRequest {
-  string payment_request_id = 1;  // caller-generated idempotency key
-  int64 user_id = 2;
-  string payment_token = 3;       // tokenized payment-method reference, never raw card data
-  int64 ticket_id = 4;
-  string purchase_price = 5;      // decimal as a string
-}
+```http
+POST /v1/payments
+Authorization: Bearer <payment-service.api-key>
 
-message PaymentResponse {
-  PaymentStatus status = 1;       // APPROVED, DECLINED, or PENDING
-  string confirmation_id = 2;     // set only when APPROVED
-  string idempotency_token = 3;
-}
+{ "amount_cents": 15000, "currency": "USD", "source_token": "tok_visa",
+  "idempotency_key": "<paymentRequestId>" }
 ```
 
-`PurchaseTicketRequest.paymentToken` (the DTO field on the public REST API) is always a tokenized
-reference to a previously-vaulted payment method — this application never sees or forwards raw
-card data, so it stays out of PCI DSS scope for cardholder data. `payment_request_id` is the
-caller's own idempotency key: `PurchaseTicketRequest.paymentRequestId` on the REST DTO lets an
-external caller supply one (e.g. so a client-side retry after a dropped connection doesn't risk a
-double charge), or `TicketService.beginPayment` generates a UUID if omitted. It's threaded through
-every layer — the `Ticket` row, the `TicketOperation` audit row, and both Redis caches below — so
-it's always the key to find out what happened to a given purchase attempt.
+The response is a `PaymentOut` with `id` (`pay_...`), `status` (`COMPLETED` or `FAILED`) and,
+for a failure, `failure_reason` (`card_declined`, `insufficient_funds`). How each response maps to
+the ticket:
 
-`GetPaymentStatus` exists for reconciliation (see below) but nothing calls it automatically yet.
+| MockPay response | Outcome | Ticket |
+|---|---|---|
+| 201, or 200 for a replay, `COMPLETED` | `APPROVED`; MockPay's payment id is the confirmation id | `SOLD` |
+| 201/200 `FAILED` | `DECLINED` | `AVAILABLE` |
+| 400 (e.g. `invalid_source_token`): rejected before any charge | `DECLINED` | `AVAILABLE` |
+| 409 `idempotency_conflict`, 401, 404, 422, 5xx, timeout, connection error | `ERROR` | stays `PAYING`; 502 |
+
+`PurchaseTicketRequest.paymentToken` (the DTO field on the public REST API) becomes MockPay's
+`source_token`. It's always a tokenized reference to a previously vaulted payment method (MockPay's
+test tokens are `tok_visa`, `tok_decline` and `tok_insufficient`). This application never sees or
+forwards raw card data, so it stays out of PCI DSS scope for cardholder data.
+
+`payment_request_id` becomes MockPay's `idempotency_key`. It's the caller's own idempotency key:
+`PurchaseTicketRequest.paymentRequestId` on the REST DTO lets an external caller supply one, for
+example so a client-side retry after a dropped connection doesn't risk a double charge.
+`TicketService.beginPayment` generates a UUID if it's omitted. MockPay answers a repeat of the same
+key and payload with the original payment (HTTP 200), and a repeat with a different payload with
+409. The id is threaded through every layer: the `Ticket` row, the `TicketOperation` audit row,
+both Redis caches below, and MockPay itself. So it's always the key for finding out what happened
+to a given purchase attempt.
+
+MockPay has no idempotency token of its own. The `idempotencyToken` this application stores is
+MockPay's payment id, which `GET /v1/payments/{payment_id}` looks up
+(`PaymentServiceClient.getPaymentStatus`). MockPay also has no field for the user or ticket, so
+those appear only in this application's logs.
 
 ## Redis caching
 
@@ -92,8 +105,8 @@ it's always the key to find out what happened to a given purchase attempt.
 
 | Key prefix | TTL | Purpose |
 |---|---|---|
-| `payment:request:` | 24 hours | Maps `paymentRequestId → ticketId`, written **before** the gRPC call goes out. Lets a reconciliation job (or support tooling) resolve a `paymentRequestId` back to its ticket without a Postgres round-trip, and remains resolvable even in the narrow window after the call returns but before `completePayment` commits. |
-| `payment:idempotency-token:` | 5 minutes | Caches the payment service's own idempotency token once the call returns. A short crash-recovery window: if this application dies between receiving an APPROVED/DECLINED response and committing `completePayment`, the token can be recovered from Redis instead of re-calling the payment service. Deliberately much shorter than the 24-hour entry — this is a crash-recovery aid, not a durable record; the durable copy is the `TicketOperation` row once `completePayment` commits. |
+| `payment:request:` | 24 hours | Maps `paymentRequestId → ticketId`, written **before** the payment call goes out. Lets a reconciliation job (or support tooling) resolve a `paymentRequestId` back to its ticket without a Postgres round-trip, and remains resolvable even in the narrow window after the call returns but before `completePayment` commits. |
+| `payment:idempotency-token:` | 5 minutes | Caches the outcome's idempotency token (MockPay's payment id) once the call returns. A short crash-recovery window: if this application dies between receiving an APPROVED/DECLINED response and committing `completePayment`, the token can be recovered from Redis instead of re-calling the payment service. Deliberately much shorter than the 24-hour entry — this is a crash-recovery aid, not a durable record; the durable copy is the `TicketOperation` row once `completePayment` commits. |
 
 ## What's stored where
 
@@ -105,14 +118,15 @@ a `PAYING` window has the id it needs to query the payment service directly if i
 `TicketOperation` (and its Cassandra mirror `CassandraTicketOperation`) gains `paymentRequestId` and
 `idempotencyToken` columns. `TicketOperationType` gains `PAYMENT_DECLINED` alongside the existing
 `PURCHASE`/`CANCEL`. A `PURCHASE` row now carries the payment service's real `confirmationId`
-(previously a hardcoded placeholder); a `PAYMENT_DECLINED` row carries the idempotency token the
-payment service returned even though the charge was declined, since it did process the request.
-No `TicketOperation` is written when the gRPC call itself fails (nothing was actually resolved) —
+(previously a hardcoded placeholder); a `PAYMENT_DECLINED` row carries MockPay's payment id as its idempotency token when MockPay
+created a `FAILED` payment (none when it rejected the request with a 400).
+No `TicketOperation` is written when the payment call itself fails (nothing was actually resolved) —
 see below.
 
 ## Reconciling a stuck PAYING ticket
 
-If the gRPC call fails outright — the 120-second deadline is exceeded, or a connection error —
+If the payment call fails outright (the 120-second read timeout is exceeded, the connection fails,
+or MockPay answers 401, 409 or 5xx),
 `PaymentServiceClient` returns an `ERROR`-status outcome rather than throwing, and
 `completePayment` deliberately **does not** touch the ticket: it stays `PAYING`, and
 `TicketService.purchaseTicket` throws `PaymentServiceUnavailableException` (mapped to **502**).
@@ -120,22 +134,30 @@ Auto-releasing the ticket back to `AVAILABLE` here would be unsafe: the payment 
 succeeded on the payment service's side even though this application never learned the outcome,
 and releasing the ticket risks selling it twice.
 
-This is intentionally left as a known gap rather than solved here: `PaymentServiceClient` already
-exposes `getPaymentStatus(paymentRequestId)` (calling the proto's `GetPaymentStatus` RPC) and
-`PaymentCacheService`/the `Ticket.paymentRequestId` column already carry what's needed to find
-every ticket stuck in `PAYING`, but nothing calls `getPaymentStatus` automatically yet. The
-natural next step is a periodic sweep (`ticketRepository.findByStatus(PAYING)` filtered to rows
-stale past some threshold) that calls `GetPaymentStatus` for each and resolves it exactly the way
-`completePayment` does today — the same "durable backstop poll" shape as the `holds:pending` ZSET
-sweep described in `redis-reservation-holds.md`, just reading from Postgres instead of a Redis
-ZSET as the source of "what's outstanding."
+This is intentionally left as a known gap. The `Ticket.paymentRequestId` column and
+`PaymentCacheService` already identify every ticket stuck in `PAYING`, but nothing resolves them
+automatically yet. With MockPay, the way to learn the outcome of an attempt whose response was lost
+is to **replay it**: send `purchaseTicket` again with the same `paymentRequestId` and price. MockPay
+answers with the original payment (HTTP 200) if it was created, or processes it now if it never
+arrived. `getPaymentStatus` can't help here: MockPay looks payments up only by payment id, which
+the lost response would have carried.
+
+The natural next step is a periodic sweep: `ticketRepository.findByStatus(PAYING)`, filtered to
+rows stale past some threshold, replays each and resolves it the way `completePayment` does today.
+That's the same "durable backstop poll" shape as the `holds:pending` ZSET sweep in
+`redis-reservation-holds.md`, reading from Postgres instead of a Redis ZSET. The replay needs the
+original payment token, which isn't stored today, so the sweep would have to keep it, or a short
+reference to it, with the `PAYING` row.
 
 ## What's out of scope here
 
 - **Automatic reconciliation sweep** — described above, not implemented.
-- **Refunds on cancel** — `cancelTicket` (SOLD→AVAILABLE) still doesn't call the payment service;
-  there's no refund RPC in the proto and no code path triggers one.
-- **TLS between this application and the payment service** — the gRPC channel
-  (`PaymentGrpcConfig`) uses plaintext, matching every other local/dev-profile infrastructure
-  connection in this project (Postgres, Redis, Cassandra, Kafka are all unencrypted here too). A
-  real deployment would add TLS and client authentication.
+- **Refunds on cancel**: `cancelTicket` (SOLD→AVAILABLE) still doesn't call the payment service.
+  MockPay does offer `POST /v1/payments/{payment_id}/refunds`, and the generated `RefundsApi` can
+  call it, but no code path uses it yet.
+- **Webhooks**: MockPay can deliver payment and refund events to a registered endpoint. Purchases
+  here are synchronous, so nothing registers one.
+- **TLS between this application and the payment service**: the client calls MockPay over plain
+  HTTP on localhost, matching every other local infrastructure connection in this project
+  (Postgres, Redis, Cassandra and Kafka are all unencrypted here too). A real deployment would use
+  HTTPS and keep the API key in a secret store.

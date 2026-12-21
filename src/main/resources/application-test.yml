@@ -30,6 +30,6 @@ rate-limit:
   enabled: false
 
 # Disabled in tests: mvn test shouldn't bind a real gRPC server socket — see
-# GrpcServerLifecycle/payment-service-grpc.md.
+# GrpcServerLifecycle and grpc-api-server.md.
 grpc-api:
   enabled: false

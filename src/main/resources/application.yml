@@ -95,19 +95,21 @@ redis:
   circuit-breaker:
     open-duration: ${REDIS_CIRCUIT_BREAKER_OPEN_DURATION:5s}
 
-# gRPC client config for the external payment service called synchronously from
-# TicketService.purchaseTicket — see docs/payment-service-integration.md.
+# MockPay REST payment service, called synchronously from TicketService.purchaseTicket through a
+# client generated from api-specs/mockpay/openapi.json; see docs/payment-service-integration.md.
+# The API key has no default; MockPay's local test key is sk_test_demo.
 payment-service:
   # false = never call the payment service; every purchase is approved with a "SIMULATED-..."
   # confirmation id. For local dev/demos only — see PaymentServiceProperties.
   enabled: ${PAYMENT_SERVICE_ENABLED:true}
-  host: ${PAYMENT_SERVICE_HOST:localhost}
-  port: ${PAYMENT_SERVICE_PORT:9095}
+  base-url: ${PAYMENT_SERVICE_URL:http://localhost:8000}
+  api-key: ${PAYMENT_SERVICE_API_KEY:}
+  currency: ${PAYMENT_SERVICE_CURRENCY:USD}
   deadline: ${PAYMENT_SERVICE_DEADLINE:120s}
   connect-timeout: ${PAYMENT_SERVICE_CONNECT_TIMEOUT:5s}
 
 # This application's own gRPC server (distinct from the payment-service client above) — see
-# docs/grpc-api-exposure.md and payment-service-grpc.md.
+# docs/grpc-api-exposure.md and grpc-api-server.md.
 grpc-api:
   enabled: ${GRPC_API_ENABLED:true}
   port: ${GRPC_API_PORT:9091}

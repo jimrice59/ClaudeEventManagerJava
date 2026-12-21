@@ -188,7 +188,7 @@ public class TicketController {
           "Requires authentication (any role). The ticket must be AVAILABLE in Postgres and "
               + "currently held (reserved) by the caller in Redis (from the JWT). Charges "
               + "request.paymentToken (a tokenized payment-method reference, never raw card data) "
-              + "via the payment service over gRPC: moves the ticket to PAYING first (owned by the "
+              + "via the MockPay payment service (REST): moves the ticket to PAYING first (owned by the "
               + "caller) and then deletes the hold, then to SOLD "
               + "on approval (recording a PURCHASE ticket operation) or back to AVAILABLE on decline "
               + "(recording a PAYMENT_DECLINED ticket operation). Optionally accepts "

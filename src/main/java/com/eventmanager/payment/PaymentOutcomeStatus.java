@@ -1,15 +1,14 @@
 package com.eventmanager.payment;
 
 /**
- * This application's own mirror of the payment service's {@code PaymentStatus} proto enum, plus
- * {@link #ERROR}.
+ * The result of a payment attempt. MockPay's {@code COMPLETED} maps to {@link #APPROVED} and {@code
+ * FAILED} to {@link #DECLINED}; see {@link PaymentServiceClient}.
  */
 public enum PaymentOutcomeStatus {
   APPROVED,
   DECLINED,
-  PENDING,
   /**
-   * The call itself failed — deadline exceeded, connection failure, or an unexpected status — not a
+   * The call itself failed — timeout, connection failure, or an unexpected HTTP status — not a
    * business decline.
    */
   ERROR

@@ -35,7 +35,7 @@ flowchart LR
         kafka[["Kafka<br/>performer-video-events"]]
     end
 
-    pay["External payment service<br/>(gRPC)"]
+    pay["MockPay payment service<br/>(REST, :8000)"]
     prom["Prometheus → Grafana"]
 
     browser -- "HTML, session + CSRF<br/>/ui/**" --> app
@@ -79,7 +79,7 @@ flowchart TB
         holds["Reservation holds<br/>→ Redis"]
         cw["CassandraAsyncWriter<br/>@Async → Cassandra"]
         kp["PerformerVideoEventPublisher<br/>@Async + retry → Kafka"]
-        pc["Payment gRPC client<br/>+ PaymentCacheService"]
+        pc["MockPay REST client<br/>(generated from OpenAPI)<br/>+ PaymentCacheService"]
     end
 
     rest --> services
@@ -159,7 +159,7 @@ sequenceDiagram
     participant S as TicketService
     participant R as Redis
     participant DB as PostgreSQL
-    participant P as Payment service (gRPC)
+    participant P as MockPay (REST)
     participant CA as Cassandra (async)
 
     U->>C: POST /api/v1/events/{id}/tickets/reserve (JWT)
@@ -178,13 +178,13 @@ sequenceDiagram
         S->>DB: status = PAYING, userId = caller
     end
     S->>R: delete the hold
-    S->>P: PurchaseTicket (no transaction open)
-    P-->>S: APPROVED / DECLINED / error
+    S->>P: POST /v1/payments (no transaction open)
+    P-->>S: COMPLETED / FAILED / error
     rect rgb(235, 242, 255)
         note over S,DB: Txn 2: completePayment
-        alt APPROVED
+        alt COMPLETED (APPROVED)
             S->>DB: status = SOLD, datePurchased, PURCHASE operation
-        else DECLINED
+        else FAILED or 400 (DECLINED)
             S->>DB: status = AVAILABLE, userId = null, PAYMENT_DECLINED operation
         end
     end
@@ -215,8 +215,9 @@ flowchart LR
 ## 7. Docker Compose deployment
 
 `docker compose up -d` starts everything except Traefik, which needs `--profile traefik`. The
-payment service isn't part of the compose stack; by default compose sets
+payment service (MockPay) isn't part of the compose stack; by default compose sets
 `PAYMENT_SERVICE_ENABLED=false`, which approves every purchase with a simulated confirmation id.
+With it set to `true`, the app calls MockPay on the host at `host.docker.internal:8000`.
 
 ```mermaid
 flowchart TB

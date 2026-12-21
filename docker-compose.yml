@@ -103,6 +103,9 @@ services:
     ports:
       - "8080:8080"
       - "9091:9091"
+    # Lets the app reach MockPay on the host (Docker Desktop provides this name; Linux needs it).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
       DB_HOST: postgres
       DB_NAME: eventdb
@@ -112,9 +115,12 @@ services:
       CASSANDRA_HOST: cassandra
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       # No payment service runs in this compose stack, so purchases are simulated (always
-      # approved, never charged) by default. Override with PAYMENT_SERVICE_ENABLED=true plus
-      # PAYMENT_SERVICE_HOST/PORT to call a real one. See payment-service-grpc.md.
+      # approved, never charged) by default. Set PAYMENT_SERVICE_ENABLED=true to charge through
+      # MockPay running on the host (port 8000); sk_test_demo is MockPay's local test key.
+      # See payment-service.md.
       PAYMENT_SERVICE_ENABLED: ${PAYMENT_SERVICE_ENABLED:-false}
+      PAYMENT_SERVICE_URL: ${PAYMENT_SERVICE_URL:-http://host.docker.internal:8000}
+      PAYMENT_SERVICE_API_KEY: ${PAYMENT_SERVICE_API_KEY:-sk_test_demo}
       # How long a ticket reservation (a Redis hold) lasts before it expires on its own. Longer
       # than application.yml's 2m default, deliberately, for clicking through the UI by hand.
       TICKET_RESERVATION_HOLD_TTL: ${TICKET_RESERVATION_HOLD_TTL:-10m}

@@ -88,5 +88,5 @@ All web controllers delegate directly to the existing services (`EventService`, 
 | GET | `/ui/tickets/me` | authenticated | Paginated list of the caller's own tickets (`?page=&size=`) |
 | POST | `/ui/tickets/{id}/reserve` | authenticated | Body: `eventId` (hidden field, so both success and failure redirect back to the event page); redirects to `/ui/events/{eventId}` |
 | POST | `/ui/tickets/{id}/release` | authenticated | Redirects to `/ui/tickets/me` |
-| POST | `/ui/tickets/{id}/purchase` | authenticated | Body: `paymentToken`; charges via the payment service (see payment-service-grpc.md) — redirects to `/ui/tickets/me` with a flash error if declined, a 409 is in progress, or the payment-service call itself fails (502) |
+| POST | `/ui/tickets/{id}/purchase` | authenticated | Body: `paymentToken`; charges via the payment service (see payment-service.md) — redirects to `/ui/tickets/me` with a flash error if declined, a 409 is in progress, or the payment-service call itself fails (502) |
 | POST | `/ui/tickets/{id}/cancel` | authenticated | Redirects to `/ui/tickets/me` |

@@ -29,7 +29,7 @@ Every service, controller, and security class declares dependencies as `private 
 `TicketService`'s `PlatformTransactionManager` is a framework-provided bean (Spring Boot
 auto-configures it for JPA), injected here rather than relied upon implicitly: `purchaseTicket` builds its own
 `TransactionTemplate` from the injected `PlatformTransactionManager` to run two short transactions
-with a slow gRPC call in between (see io-and-transactions.md and payment-service-grpc.md).
+with a slow payment-service call in between (see io-and-transactions.md and payment-service.md).
 
 **Field injection via `@Autowired(required = false)` — optional infrastructure beans**
 `CassandraAsyncWriter` holds three optional repositories (`PerformerCassandraRepository`, `EventCassandraRepository`, `TicketOperationCassandraRepository`) plus an optional `CassandraOperations` (for ticket writes, which need per-write timestamps), all field-injected with `required = false`; its `MeterRegistry` is constructor-injected (always present). `PerformerVideoEventPublisher` holds an optional `KafkaTemplate<String, VideoEvent>`, also field-injected with `required = false`. `TicketService` holds an optional `TicketCassandraRepository` the same way — field-injected directly rather than routed through `CassandraAsyncWriter`, since the ticket backup write has to be synchronous (see cassandra-dual-write.md). Spring skips injection when the beans are absent (test profile excludes Cassandra and Kafka autoconfiguration). Each method short-circuits with a null check. Constructor injection cannot express optionality without an `Optional<>` wrapper.

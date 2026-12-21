@@ -4,6 +4,8 @@ COPY pom.xml .
 # .mvn/jvm.config holds the jdk.compiler flags Error Prone needs; without it javac fails.
 COPY .mvn ./.mvn
 RUN mvn dependency:go-offline -q
+# The MockPay OpenAPI spec: openapi-generator-maven-plugin generates the payment client from it.
+COPY api-specs ./api-specs
 COPY src ./src
 RUN mvn package -DskipTests -q
 

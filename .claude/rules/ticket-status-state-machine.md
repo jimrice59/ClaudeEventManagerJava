@@ -13,8 +13,8 @@ paths:
 `TicketStatus` has four values (`AVAILABLE`, `RESERVED`, `PAYING`, `SOLD` — still no `CANCELLED`).
 **`RESERVED` is not stored in Postgres**: a reservation is a Redis hold that expires on its own, and
 `RESERVED` is what reads report while one exists (see reservation-holds.md). Postgres stores
-`AVAILABLE`, `PAYING`, and `SOLD`. `purchaseTicket` calls out to the payment service via gRPC
-between its two Postgres transitions — see payment-service-grpc.md and
+`AVAILABLE`, `PAYING`, and `SOLD`. `purchaseTicket` calls the MockPay payment service (REST)
+between its two Postgres transitions — see payment-service.md and
 docs/payment-service-integration.md.
 
 ```
@@ -36,7 +36,7 @@ AVAILABLE◄────────────────┘            hold 
 | → RESERVED | `reserveAvailableTicket(eventId)` — same transition, ticket chosen by the server | event exists (else 404); some ticket is `AVAILABLE` and not held (else **409**, `NoTicketsAvailableException`) | none | a hold on the lowest-id such ticket the caller wins |
 | RESERVED → AVAILABLE | `releaseTicket(id)`, **or the hold's TTL lapsing** | the caller holds it (not held / expired → 400) | the hold's user is the caller (else 403) | hold deleted; Postgres unchanged |
 | RESERVED → PAYING | `purchaseTicket(id, paymentToken, paymentRequestId)` — Txn 1 (`beginPayment`) | status is `AVAILABLE` and the caller holds it (no hold → 400), **else 409 if already `PAYING`** (a concurrent attempt is in flight — see below) | the hold's user is the caller (else 403) | status = `PAYING`, `userId` = caller; `paymentRequestId` stamped (caller-supplied or generated); the hold is deleted after this commits |
-| PAYING → SOLD / AVAILABLE | same call, Txn 2 (`completePayment`), after the gRPC call returns | n/a (status is already `PAYING` from Txn 1) | n/a | APPROVED → `SOLD`, `datePurchased` stamped to now, records `PURCHASE`; DECLINED → `AVAILABLE` + `userId=null` (`datePurchased` untouched), records `PAYMENT_DECLINED`; call failure (timeout/connection error) → **ticket stays `PAYING`**, no operation recorded, throws `PaymentServiceUnavailableException` (502) |
+| PAYING → SOLD / AVAILABLE | same call, Txn 2 (`completePayment`), after the payment call returns | n/a (status is already `PAYING` from Txn 1) | n/a | APPROVED → `SOLD`, `datePurchased` stamped to now, records `PURCHASE`; DECLINED → `AVAILABLE` + `userId=null` (`datePurchased` untouched), records `PAYMENT_DECLINED`; call failure (timeout/connection error) → **ticket stays `PAYING`**, no operation recorded, throws `PaymentServiceUnavailableException` (502) |
 | SOLD → AVAILABLE | `cancelTicket(id)` | status is `SOLD` | caller's id equals ticket's `userId` | `userId` = `null`, status = `AVAILABLE`; records a `CANCEL` `TicketOperation` |
 
 - **The PAYING→409 check is distinct from the generic "not RESERVED" 400**: `beginPayment` checks
@@ -48,7 +48,7 @@ AVAILABLE◄────────────────┘            hold 
   under concurrency.
 - **`purchaseTicket` is a saga, not one transaction** — `beginPayment` (RESERVED→PAYING) and
   `completePayment` (PAYING→SOLD/AVAILABLE) are each their own short transaction via
-  `TransactionTemplate`, with the (up to 120-second) gRPC call to the payment service running with
+  `TransactionTemplate`, with the (up to 120-second) call to the payment service running with
   no transaction open at all in between. See io-and-transactions.md and
   docs/payment-service-integration.md, "Why two transactions instead of one".
 - **No `CANCELLED` status** — cancelling a `SOLD` ticket returns it all the way to `AVAILABLE` (the
@@ -71,7 +71,7 @@ AVAILABLE◄────────────────┘            hold 
   `PAYMENT_DECLINED`, or `CANCEL`) — the only durable record that a ticket was ever sold, declined,
   or cancelled, since the ticket row itself loses most of that history once `userId` is cleared.
   `reserveTicket`/`releaseTicket` don't log operations, and neither does a purchase attempt whose
-  gRPC call itself fails (nothing was resolved to record).
+  payment call itself fails (nothing was resolved to record).
 - **Initial state**: tickets are created `AVAILABLE` with `userId = null` as a side effect of
   `POST /api/v1/events` (`TicketService.createAvailableTickets`, one per unit of `ticketsTotal`) —
   there is no direct "create ticket" entry point.

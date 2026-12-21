@@ -394,16 +394,16 @@ public class TicketService {
 
   /**
    * Purchases a ticket on behalf of the authenticated caller, charging {@code paymentToken} (a
-   * tokenized payment-method reference, never raw card data) via the payment service over gRPC.
-   * Resolves the caller's user id from the JWT and delegates to the internal {@link
+   * tokenized payment-method reference, never raw card data) via the MockPay payment service's REST
+   * API. Resolves the caller's user id from the JWT and delegates to the internal {@link
    * #purchaseTicket(Long, Long, String, String)}.
    *
    * <p>This is a saga, not one transaction: {@link #beginPayment} commits the caller-held ticket
    * from AVAILABLE to PAYING in its own short transaction (the Redis hold is deleted once that
-   * commits), then the (up to 120-second) gRPC call happens with no transaction open at all, then
-   * {@link #completePayment} commits PAYING→SOLD/AVAILABLE in a second short transaction. A single
-   * long-held {@code @Transactional} method spanning the whole call would pin a HikariCP connection
-   * (and a row lock on this ticket) for the call's full duration — see
+   * commits), then the (up to 120-second) payment-service call happens with no transaction open at
+   * all, then {@link #completePayment} commits PAYING→SOLD/AVAILABLE in a second short transaction.
+   * A single long-held {@code @Transactional} method spanning the whole call would pin a HikariCP
+   * connection (and a row lock on this ticket) for the call's full duration — see
    * docs/payment-service-integration.md, "Why two transactions instead of one".
    *
    * <p>Returns 409 ({@link TicketPaymentInProgressException}) if the ticket is already {@code

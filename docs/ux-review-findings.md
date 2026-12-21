@@ -48,8 +48,8 @@ re-checked against the current code on that date.
 - **A ticket stuck in `PAYING` is a dead end for the user in both UIs.** When the payment-service
   call fails or times out, the ticket is deliberately left `PAYING` (releasing it could
   double-sell a ticket that was actually charged), and the backend rejects any further purchase
-  attempt with 409. Nothing reconciles these tickets yet — `PaymentServiceClient.getPaymentStatus`
-  exists but is never called (see docs/payment-service-integration.md, "Reconciling a stuck PAYING
+  attempt with 409. Nothing reconciles these tickets yet: replaying the purchase with the same
+  `paymentRequestId` would recover MockPay's answer, but nothing does it (see docs/payment-service-integration.md, "Reconciling a stuck PAYING
   ticket"). Both UIs now say so honestly (contact support), but the underlying fix is a backend
   sweep, not a UI change.
 

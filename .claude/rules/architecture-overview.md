@@ -10,9 +10,9 @@ its own auth layer (`JwtServerInterceptor`, validating the same custom JWT outsi
 filter chain below, since none of it sees gRPC traffic) with its own `ROLE_ADMIN` gate
 (`GrpcCallSupport.runAdmin`, returning `PERMISSION_DENIED` — the gRPC equivalent of
 `@PreAuthorize("hasRole('ADMIN')")`) for the same create/update/delete operations the REST API
-restricts to admins — see grpc-api-server.md and docs/grpc-api-exposure.md. (Separately, this
-application is also a gRPC *client* to an external payment service — see payment-service-grpc.md —
-unrelated, opposite direction.)
+restricts to admins — see grpc-api-server.md and docs/grpc-api-exposure.md. (Separately, ticket
+purchases charge the MockPay payment service over REST, through a client generated from
+`api-specs/mockpay/openapi.json`; see payment-service.md.)
 
 `ArchitectureTest` (ArchUnit, part of `mvn test`) enforces this layering: transports never touch
 `repository`/`cassandra` directly, and services never depend on a transport package.
@@ -78,7 +78,7 @@ authentication-and-oauth2.md.
 | GET | `/api/v1/tickets/me/transactions` | authenticated | paginated (`?page=&size=`, default 0/20, size clamped to 100); the caller's ticket transactions (`TicketOperation` rows: PURCHASE, PAYMENT_DECLINED, CANCEL), newest first, as `TicketTransactionResponse`. Includes the event name and the ticket's `ticketDescription`; **never includes the payment `idempotencyToken`** (or `userId`). `operationDate` is an `OffsetDateTime`: the stored zone-less `LocalDateTime` is converted with the server's zone (the zone `LocalDateTime.now()` wrote it in; UTC in Docker), so clients can show it in the viewer's zone. Caveat: a row written by a JVM in a different zone (e.g. a local `mvn spring-boot:run` in PST against the same database) gets the wrong offset; storing `timestamptz`/`Instant` would remove that |
 | POST | `/api/v1/tickets/{id}/reserve` | authenticated | requires current status AVAILABLE and no existing hold (else 400); places a Redis hold for the caller (from the JWT) that **expires on its own** after `ticket-reservation.hold-ttl` (default 2 minutes; docker compose sets 10); Postgres is not written; the response shows `RESERVED` and `holdExpiresAt`. Of concurrent reserves of one ticket, exactly one wins (Redis `SET NX`); 503 if Redis is unavailable |
 | POST | `/api/v1/tickets/{id}/release` | authenticated | deletes the caller's hold; 400 if the ticket isn't held (or the hold already expired), 403 if someone else holds it |
-| POST | `/api/v1/tickets/{id}/purchase` | authenticated | body: `{ paymentToken, paymentRequestId? }`; requires the ticket to be AVAILABLE in Postgres and held by the caller in Redis (no hold, e.g. expired → 400; another user's hold → 403; 409 if already PAYING); moves it to PAYING with `user_id` = caller, then deletes the hold; charges the ticket via an external payment service over gRPC — approved moves to SOLD and stamps `datePurchased`, declined moves back to AVAILABLE, a failed payment-service call (502) leaves the ticket PAYING — see payment-service-grpc.md and ticket-status-state-machine.md |
+| POST | `/api/v1/tickets/{id}/purchase` | authenticated | body: `{ paymentToken, paymentRequestId? }`; requires the ticket to be AVAILABLE in Postgres and held by the caller in Redis (no hold, e.g. expired → 400; another user's hold → 403; 409 if already PAYING); moves it to PAYING with `user_id` = caller, then deletes the hold; charges the ticket through the MockPay payment service (REST) — approved moves to SOLD and stamps `datePurchased`, declined moves back to AVAILABLE, a failed payment-service call (502) leaves the ticket PAYING — see payment-service.md and ticket-status-state-machine.md |
 | POST | `/api/v1/tickets/{id}/cancel` | authenticated | requires current status SOLD and the caller's JWT `user_id` to match the ticket's; moves back to AVAILABLE, clears `user_id`, and records a CANCEL `TicketOperation` (see data-model.md) |
 | GET | `/api/v1/venues` | public | optional `?city=` |
 | GET | `/api/v1/venues/{id}` | public | cached |

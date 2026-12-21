@@ -12,13 +12,12 @@ paths:
 This application's own gRPC server — a third transport alongside the REST API (`/api/v1/**`) and
 the Thymeleaf web UI (`/ui/**`), all three calling the same `EventService`/`TicketService`/
 `VenueService`/`PerformerService` beans. Full design in docs/grpc-api-exposure.md; this file is the
-code map. Not to be confused with payment-service-grpc.md, which is this application acting as a
-gRPC *client* to a separate, external payment service — unrelated feature, opposite direction.
+code map. (The payment service the app charges tickets through is a separate REST client; see
+payment-service.md.)
 
 ## Proto and codegen
 
-Three files, one proto package (`eventmanager.api.v1`) / Java package (`com.eventmanager.grpc.api`
-— distinct from `com.eventmanager.grpc.payment`, the payment-service client's generated package):
+Three files, one proto package (`eventmanager.api.v1`) / Java package (`com.eventmanager.grpc.api`):
 
 - `event_manager_api.proto` — `EventGrpcService`, `TicketGrpcService`, plus the shared
   `VenueMessage`/`PerformerMessage` the other two files import.
@@ -28,8 +27,9 @@ Three files, one proto package (`eventmanager.api.v1`) / Java package (`com.even
   `com.eventmanager.dto.VideoRequest` (a different package — no actual collision), the same way
   `PurchaseTicketGrpcRequest` is distinguished from the REST `PurchaseTicketRequest` DTO.
 
-Same `protobuf-maven-plugin` setup as payment-service-grpc.md describes — no separate codegen
-step, runs on every `mvn compile`. All three files `import "google/protobuf/empty.proto";` for
+`protobuf-maven-plugin` (with the `os-maven-plugin` extension resolving the native `protoc`/
+`protoc-gen-grpc-java` binaries, downloaded from Maven Central on a machine's first build)
+generates the code on every `mvn compile`; there's no separate codegen step. All three files `import "google/protobuf/empty.proto";` for
 delete-RPC responses. Each `*GrpcService` generates an `ImplBase` to extend and a `BlockingStub`
 (used by `EventManagerApiGrpcTest`).
 
@@ -40,7 +40,7 @@ delete-RPC responses. Each `*GrpcService` generates an `ImplBase` to extend and 
 - `GrpcServerLifecycle` — `SmartLifecycle` bean; builds a `NettyServerBuilder` server registering
   all four `*GrpcServiceImpl` beans, each wrapped with `JwtServerInterceptor` via
   `ServerInterceptors.intercept`. Starts/stops with the Spring context automatically. No `net.devh`
-  starter — hand-built from plain grpc-java, same as `PaymentGrpcConfig` on the client side.
+  starter — hand-built from plain grpc-java.
   `getBoundPort()` exposes the actual bound port (needed when `grpc-api.port=0`, as
   `EventManagerApiGrpcTest` does to avoid port clashes).
 - `JwtServerInterceptor` — the entire auth layer (none of the servlet filter chain sees gRPC
@@ -98,7 +98,7 @@ delete-RPC responses. Each `*GrpcService` generates an `ImplBase` to extend and 
   `ReleaseTicket`/`PurchaseTicket`/`CancelTicket` (all `GrpcCallSupport.runAuthenticated` —
   ownership-gated inside `TicketService`, not role-gated), delegating straight to `TicketService` —
   including the full saga-style `purchaseTicket` (see ticket-status-state-machine.md);
-  `PurchaseTicket`'s gRPC call blocks the handling thread for up to the payment service's
+  `PurchaseTicket` blocks the handling thread for up to the payment service's
   configured deadline (120s default), the same trade-off the REST endpoint already accepts.
   Translates `TicketResponse`↔`TicketMessage` (`optional int64 user_id`/
   `optional string payment_request_id`/`optional string date_purchased` for genuinely-nullable
@@ -123,8 +123,8 @@ delete-RPC responses. Each `*GrpcService` generates an `ImplBase` to extend and 
 
 `grpc-api.*` in application.yml (`GRPC_API_ENABLED`/`GRPC_API_PORT` env vars); `grpc-api.enabled:
 false` in application-test.yml. Port `9091` exposed in `docker-compose.yml`'s `app` service
-alongside `8080` — distinct from the payment-service client's own target port `9095`
-(payment-service-grpc.md) and from this app's own HTTP port `8080`.
+alongside `8080` — distinct from MockPay's port `8000`
+(payment-service.md) and from this app's own HTTP port `8080`.
 
 **TLS (`grpc-api.tls.*`, `GrpcServerProperties.Tls`):** plaintext by default
 (`grpc-api.tls.enabled: false`). When enabled, `GrpcServerLifecycle.start()` calls

@@ -82,7 +82,7 @@ if [[ "$FULL" == false && "$LIVE" == false && -z "$CHANGED" ]]; then
 fi
 
 # --- Main app (Java) ------------------------------------------------------------------------------
-app_java='^(src/.*\.(java|proto)|pom\.xml|\.mvn/)'
+app_java='^(src/.*\.(java|proto)|pom\.xml|\.mvn/|api-specs/)'
 app_yaml='^src/main/resources/application.*\.ya?ml$'
 
 if [[ -z "$MVN" ]]; then
@@ -100,7 +100,7 @@ elif changed "$app_java|$app_yaml"; then
   add_test() { [[ -n "$1" && " $TESTS " != *" $1 "* ]] && TESTS="$TESTS $1"; }
   RUN_ALL=false
   NO_TEST=""
-  grep -qE '^(pom\.xml|\.mvn/)' <<<"$CHANGED" && RUN_ALL=true
+  grep -qE '^(pom\.xml|\.mvn/|api-specs/)' <<<"$CHANGED" && RUN_ALL=true
   grep -qE '^src/main/proto/' <<<"$CHANGED" && { add_test EventManagerApiGrpcTest; add_test PaymentServiceClientTest; }
   grep -qE "$app_yaml" <<<"$CHANGED" && { add_test ApplicationYamlStructureTest; add_test EventManagerApplicationTests; }
   while IFS= read -r file; do
@@ -172,7 +172,7 @@ if changed '^(docker-compose\.yml|Dockerfile|monitoring/|\.env)'; then
 fi
 # The image builds with its own Maven inside Docker, so files it doesn't COPY (e.g. .mvn/) break it
 # even when the local build passes. Builds the image only; the running container is untouched.
-if changed '^(Dockerfile|\.dockerignore|pom\.xml|\.mvn/)'; then
+if changed '^(Dockerfile|\.dockerignore|pom\.xml|\.mvn/|api-specs/)'; then
   if docker_ok; then
     run_check "Docker: app image builds" docker-build docker compose build app
   else

@@ -28,6 +28,9 @@
         <archunit.version>1.5.1</archunit.version>
         <grpc.version>1.62.2</grpc.version>
         <protobuf.version>3.25.3</protobuf.version>
+        <!-- 7.12.0, not newer: later releases generate code for Spring 6.2 / Jackson 2.18+
+             (HttpHeaders.headerSet, JavaTimeFeature), which Spring Boot 3.2 doesn't have. -->
+        <openapi-generator.version>7.12.0</openapi-generator.version>
     </properties>
 
     <dependencies>
@@ -197,6 +200,42 @@
                             <goal>compile</goal>
                             <goal>compile-custom</goal>
                         </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <!-- MockPay payment-service client: generates a Spring RestClient-based API and model
+                 classes from api-specs/mockpay/openapi.json into target/generated-sources/openapi
+                 on every build. Only PaymentServiceClient and MockPayClientConfig use them. -->
+            <plugin>
+                <groupId>org.openapitools</groupId>
+                <artifactId>openapi-generator-maven-plugin</artifactId>
+                <version>${openapi-generator.version}</version>
+                <executions>
+                    <execution>
+                        <id>mockpay</id>
+                        <goals>
+                            <goal>generate</goal>
+                        </goals>
+                        <configuration>
+                            <inputSpec>${project.basedir}/api-specs/mockpay/openapi.json</inputSpec>
+                            <generatorName>java</generatorName>
+                            <library>restclient</library>
+                            <apiPackage>com.eventmanager.payment.mockpay.api</apiPackage>
+                            <modelPackage>com.eventmanager.payment.mockpay.model</modelPackage>
+                            <invokerPackage>com.eventmanager.payment.mockpay.invoker</invokerPackage>
+                            <generateApiTests>false</generateApiTests>
+                            <generateModelTests>false</generateModelTests>
+                            <generateApiDocumentation>false</generateApiDocumentation>
+                            <generateModelDocumentation>false</generateModelDocumentation>
+                            <configOptions>
+                                <useJakartaEe>true</useJakartaEe>
+                                <openApiNullable>false</openApiNullable>
+                                <annotationLibrary>none</annotationLibrary>
+                                <useBeanValidation>false</useBeanValidation>
+                                <hideGenerationTimestamp>true</hideGenerationTimestamp>
+                                <sourceFolder>src/main/java</sourceFolder>
+                            </configOptions>
+                        </configuration>
                     </execution>
                 </executions>
             </plugin>

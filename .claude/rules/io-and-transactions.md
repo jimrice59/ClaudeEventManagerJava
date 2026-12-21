@@ -46,16 +46,16 @@ Cassandra writes in `PerformerService` and `EventService` happen after the JPA c
 `TicketService`. The smaller one is `reserveAvailableTicket`: it may back off and retry (see
 ticket-status-state-machine.md), so it runs each attempt as its own short `TransactionTemplate`
 transaction rather than holding one connection open across the backoff sleeps. The main one is
-`TicketService.purchaseTicket`, a saga spanning a slow external call (a gRPC call to the payment
-service, with a 120-second deadline) and is *not* `@Transactional` itself — wrapping the whole
+`TicketService.purchaseTicket`, a saga spanning a slow external call (a REST call to the MockPay
+payment service, with a 120-second read timeout) and is *not* `@Transactional` itself — wrapping the whole
 thing in one transaction would pin a HikariCP connection and a row lock on the ticket for the
 call's full duration. Instead it builds a `TransactionTemplate` from an injected
 `PlatformTransactionManager` and runs two short transactions programmatically
-(`beginPayment`/`completePayment`), with no transaction open at all while the gRPC call is in
+(`beginPayment`/`completePayment`), with no transaction open at all while the payment call is in
 flight. Those two methods are plain, unannotated private methods invoked via self-invocation from
 inside the `TransactionTemplate` lambda — `@Transactional` would silently do nothing there anyway,
 since self-invocation bypasses the Spring AOP proxy the annotation relies on, the same reason
-`@Async` requires a different bean (see above). See payment-service-grpc.md and
+`@Async` requires a different bean (see above). See payment-service.md and
 docs/payment-service-integration.md, "Why two transactions instead of one".
 
 **Row locks in ticket transitions:** the Postgres transitions (the purchase saga and cancel; reserving and releasing are Redis holds, see reservation-holds.md) load the ticket with

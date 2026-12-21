@@ -1,27 +1,46 @@
 package com.eventmanager.payment;
 
-import com.eventmanager.grpc.payment.GetPaymentStatusRequest;
-import com.eventmanager.grpc.payment.PaymentResponse;
-import com.eventmanager.grpc.payment.PaymentServiceGrpc;
-import io.grpc.StatusRuntimeException;
+import com.eventmanager.payment.mockpay.api.PaymentsApi;
+import com.eventmanager.payment.mockpay.model.PaymentCreate;
+import com.eventmanager.payment.mockpay.model.PaymentOut;
 import jakarta.annotation.PostConstruct;
 import java.math.BigDecimal;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 /**
- * Thin wrapper around the generated {@link PaymentServiceGrpc.PaymentServiceBlockingStub}. Every
- * method here maps gRPC/proto types to this application's own {@link PaymentOutcome} — nothing
- * outside this class (and {@link com.eventmanager.config.PaymentGrpcConfig}) touches the generated
- * code, the same way {@code CassandraAsyncWriter} is the only place that touches Cassandra
- * repository types directly.
+ * Charges for tickets through the MockPay REST API, using the {@link PaymentsApi} client generated
+ * from {@code api-specs/mockpay/openapi.json}. Every method maps MockPay's types to this
+ * application's own {@link PaymentOutcome}; nothing outside this class (and {@link
+ * com.eventmanager.config.MockPayClientConfig}) touches the generated code.
+ *
+ * <p>How a MockPay response maps to an outcome:
+ *
+ * <ul>
+ *   <li>{@code 201} (or {@code 200}, an idempotent replay of the same request) with status {@code
+ *       COMPLETED} → {@code APPROVED}, with MockPay's payment id as the confirmation id.
+ *   <li>The same with status {@code FAILED} (e.g. {@code card_declined}, {@code
+ *       insufficient_funds}) → {@code DECLINED}.
+ *   <li>{@code 400} (e.g. {@code invalid_source_token}) → {@code DECLINED}: MockPay rejected the
+ *       request before charging anything, so it is safe to release the ticket.
+ *   <li>Anything else → {@code ERROR}, which leaves the ticket {@code PAYING}: {@code 409} (the
+ *       idempotency key was already used with a different payload, so an earlier attempt may have
+ *       charged), {@code 401} (bad API key), {@code 422}, {@code 5xx}, timeouts and connection
+ *       failures.
+ * </ul>
+ *
+ * <p>MockPay has no idempotency token of its own: the {@code paymentRequestId} is sent as its
+ * {@code idempotency_key}, and the outcome's {@code idempotencyToken} carries MockPay's payment id,
+ * the reference for looking the payment up later.
  *
  * <p>When {@code payment-service.enabled=false} (see {@link PaymentServiceProperties}), both
- * methods short-circuit before touching the stub and return a simulated {@code APPROVED} outcome,
- * so {@code TicketService}'s purchase saga runs unchanged (RESERVED → PAYING → SOLD, PURCHASE
+ * methods short-circuit before calling MockPay and return a simulated {@code APPROVED} outcome, so
+ * {@code TicketService}'s purchase saga runs unchanged (RESERVED → PAYING → SOLD, PURCHASE
  * operation recorded) without a payment service to call.
  */
 @Slf4j
@@ -29,7 +48,7 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class PaymentServiceClient {
 
-  private final PaymentServiceGrpc.PaymentServiceBlockingStub blockingStub;
+  private final PaymentsApi paymentsApi;
   private final PaymentServiceProperties properties;
 
   /**
@@ -39,20 +58,28 @@ public class PaymentServiceClient {
   static final String SIMULATED_CONFIRMATION_PREFIX = "SIMULATED-";
 
   @PostConstruct
-  void warnIfDisabled() {
+  void warnIfMisconfigured() {
     if (!properties.isEnabled()) {
       log.warn(
           "Payment service calls are DISABLED (payment-service.enabled=false): every ticket "
               + "purchase will be approved without charging anyone. Do not use this setting in production.");
+    } else if (properties.getApiKey() == null || properties.getApiKey().isBlank()) {
+      log.warn(
+          "payment-service.api-key (PAYMENT_SERVICE_API_KEY) is not set: MockPay will reject "
+              + "every purchase with 401 and tickets will be left PAYING.");
     }
   }
 
   /**
-   * Calls {@code PurchaseTicket} with the configured deadline (120 seconds by default — see {@link
-   * PaymentServiceProperties#getDeadline()}). Never throws for a business decline or for a
-   * call-level failure (timeout, connection error) — both come back as a {@link PaymentOutcome} so
-   * {@code TicketService} can always run its second (completion) transaction instead of needing a
-   * separate catch block for every failure mode.
+   * Charges {@code purchasePrice} (converted to integer cents) to {@code paymentToken} with {@code
+   * POST /v1/payments}, using {@code paymentRequestId} as MockPay's idempotency key, so retrying
+   * with the same id returns the original payment instead of charging twice. Waits up to {@code
+   * payment-service.deadline} (120 seconds by default) for the response. Never throws for a decline
+   * or for a call-level failure: both come back as a {@link PaymentOutcome}, so {@code
+   * TicketService} can always run its second (completion) transaction.
+   *
+   * @param purchasePrice the ticket price in dollars, at most two decimal places (the {@code
+   *     events.ticket_price} column has scale 2)
    */
   public PaymentOutcome purchaseTicket(
       String paymentRequestId,
@@ -68,62 +95,78 @@ public class PaymentServiceClient {
           purchasePrice);
       return simulatedApproval(paymentRequestId);
     }
-    com.eventmanager.grpc.payment.PurchaseTicketRequest request =
-        com.eventmanager.grpc.payment.PurchaseTicketRequest.newBuilder()
-            .setPaymentRequestId(paymentRequestId)
-            .setUserId(userId)
-            .setPaymentToken(paymentToken)
-            .setTicketId(ticketId)
-            .setPurchasePrice(purchasePrice.toPlainString())
-            .build();
+    PaymentCreate request =
+        new PaymentCreate()
+            .amountCents(Math.toIntExact(toCents(purchasePrice)))
+            .currency(properties.getCurrency())
+            .sourceToken(paymentToken)
+            .idempotencyKey(paymentRequestId);
     try {
-      PaymentResponse response =
-          blockingStub
-              .withDeadlineAfter(properties.getDeadline().toMillis(), TimeUnit.MILLISECONDS)
-              .purchaseTicket(request);
-      return toOutcome(response);
-    } catch (StatusRuntimeException e) {
-      log.error(
-          "Payment service call failed for paymentRequestId={}, ticketId={}: {}",
+      PaymentOut payment = paymentsApi.createPaymentV1PaymentsPost(request);
+      log.info(
+          "MockPay payment {} for paymentRequestId={}, ticketId={}, userId={}: status={}, failureReason={}",
+          payment.getId(),
           paymentRequestId,
           ticketId,
-          e.getStatus(),
+          userId,
+          payment.getStatus(),
+          payment.getFailureReason());
+      return toOutcome(payment);
+    } catch (RestClientResponseException e) {
+      if (e.getStatusCode().isSameCodeAs(HttpStatus.BAD_REQUEST)) {
+        log.info(
+            "MockPay rejected paymentRequestId={}, ticketId={} without charging: {}",
+            paymentRequestId,
+            ticketId,
+            e.getResponseBodyAsString());
+        return new PaymentOutcome(PaymentOutcomeStatus.DECLINED, null, null);
+      }
+      log.error(
+          "MockPay call failed for paymentRequestId={}, ticketId={}: HTTP {} {}",
+          paymentRequestId,
+          ticketId,
+          e.getStatusCode().value(),
+          e.getResponseBodyAsString(),
+          e);
+      return new PaymentOutcome(PaymentOutcomeStatus.ERROR, null, null);
+    } catch (RestClientException e) {
+      log.error(
+          "MockPay call failed for paymentRequestId={}, ticketId={}: {}",
+          paymentRequestId,
+          ticketId,
+          e.getMessage(),
           e);
       return new PaymentOutcome(PaymentOutcomeStatus.ERROR, null, null);
     }
   }
 
   /**
-   * Queries the outcome of a previous attempt by its {@code paymentRequestId} — the reconciliation
-   * path for a ticket stuck in {@code PAYING} (the original call errored out, or this application
-   * crashed before persisting the result). Not yet wired into an automatic sweep job; see
+   * Looks up an earlier payment by MockPay's payment id ({@code GET /v1/payments/{payment_id}}),
+   * the id stored as a ticket operation's idempotency token. MockPay can't look a payment up by
+   * idempotency key; to settle a ticket stuck in {@code PAYING} without a payment id, retry {@link
+   * #purchaseTicket} with the same {@code paymentRequestId} and price, which MockPay answers with
+   * the original payment. Not yet wired into an automatic sweep job; see
    * docs/payment-service-integration.md.
    */
-  public PaymentOutcome getPaymentStatus(String paymentRequestId) {
+  public PaymentOutcome getPaymentStatus(String paymentId) {
     if (!properties.isEnabled()) {
-      return simulatedApproval(paymentRequestId);
+      return simulatedApproval(paymentId);
     }
-    GetPaymentStatusRequest request =
-        GetPaymentStatusRequest.newBuilder().setPaymentRequestId(paymentRequestId).build();
     try {
-      PaymentResponse response =
-          blockingStub
-              .withDeadlineAfter(properties.getConnectTimeout().toMillis(), TimeUnit.MILLISECONDS)
-              .getPaymentStatus(request);
-      return toOutcome(response);
-    } catch (StatusRuntimeException e) {
-      log.error(
-          "Payment status query failed for paymentRequestId={}: {}",
-          paymentRequestId,
-          e.getStatus(),
-          e);
+      return toOutcome(paymentsApi.getPaymentV1PaymentsPaymentIdGet(paymentId));
+    } catch (RestClientException e) {
+      log.error("MockPay payment lookup failed for paymentId={}: {}", paymentId, e.getMessage(), e);
       return new PaymentOutcome(PaymentOutcomeStatus.ERROR, null, null);
     }
+  }
+
+  static long toCents(BigDecimal amount) {
+    return amount.movePointRight(2).longValueExact();
   }
 
   /**
    * The idempotency token reuses the paymentRequestId, so a client retry with the same id gets the
-   * same token back — mirroring what a real payment service does for a repeated request.
+   * same token back, as a real payment service does for a repeated request.
    */
   private PaymentOutcome simulatedApproval(String paymentRequestId) {
     return new PaymentOutcome(
@@ -132,14 +175,14 @@ public class PaymentServiceClient {
         paymentRequestId);
   }
 
-  private PaymentOutcome toOutcome(PaymentResponse response) {
-    PaymentOutcomeStatus status =
-        switch (response.getStatus()) {
-          case APPROVED -> PaymentOutcomeStatus.APPROVED;
-          case DECLINED -> PaymentOutcomeStatus.DECLINED;
-          case PENDING -> PaymentOutcomeStatus.PENDING;
-          default -> PaymentOutcomeStatus.ERROR;
-        };
-    return new PaymentOutcome(status, response.getConfirmationId(), response.getIdempotencyToken());
+  private PaymentOutcome toOutcome(PaymentOut payment) {
+    if (payment.getStatus() == null) {
+      return new PaymentOutcome(PaymentOutcomeStatus.ERROR, null, null);
+    }
+    return switch (payment.getStatus()) {
+      case COMPLETED ->
+          new PaymentOutcome(PaymentOutcomeStatus.APPROVED, payment.getId(), payment.getId());
+      case FAILED -> new PaymentOutcome(PaymentOutcomeStatus.DECLINED, null, payment.getId());
+    };
   }
 }

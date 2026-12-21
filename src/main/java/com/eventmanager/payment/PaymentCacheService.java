@@ -30,10 +30,10 @@ public class PaymentCacheService {
 
   /**
    * Records that {@code paymentRequestId} belongs to {@code ticketId}, cached for 24 hours —
-   * written before the gRPC call goes out, so a reconciliation sweep can map a stuck {@code
-   * paymentRequestId} (found on the {@code Ticket} row or in a {@code TicketOperation}) back to its
-   * ticket without a Postgres round-trip, and so the id is resolvable even in the window after the
-   * call but before either saga transaction commits.
+   * written before the payment-service call goes out, so a reconciliation sweep can map a stuck
+   * {@code paymentRequestId} (found on the {@code Ticket} row or in a {@code TicketOperation}) back
+   * to its ticket without a Postgres round-trip, and so the id is resolvable even in the window
+   * after the call but before either saga transaction commits.
    */
   public void cachePaymentRequest(String paymentRequestId, Long ticketId) {
     redisTemplate
@@ -49,10 +49,11 @@ public class PaymentCacheService {
   /**
    * Caches the payment service's own idempotency token for 5 minutes — a short recovery window that
    * lets the completion transaction recover an APPROVED/DECLINED result from Redis instead of
-   * re-calling the payment service, if this application crashes between receiving the gRPC response
-   * and committing the second (completion) transaction. Deliberately much shorter than {@link
-   * #REQUEST_TTL}: this is a crash-recovery aid, not a durable record — the durable copy is the
-   * {@code TicketOperation} row written once the completion transaction commits.
+   * re-calling the payment service, if this application crashes between receiving the
+   * payment-service response and committing the second (completion) transaction. Deliberately much
+   * shorter than {@link #REQUEST_TTL}: this is a crash-recovery aid, not a durable record — the
+   * durable copy is the {@code TicketOperation} row written once the completion transaction
+   * commits.
    */
   public void cacheIdempotencyToken(String paymentRequestId, String idempotencyToken) {
     if (idempotencyToken == null || idempotencyToken.isBlank()) {

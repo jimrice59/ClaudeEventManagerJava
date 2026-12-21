@@ -9,6 +9,23 @@ keeps the older ones.
 
 ## 2026-12
 
+- **The payment client now calls MockPay over REST instead of gRPC.** The OpenAPI spec is saved in
+  `api-specs/mockpay/openapi.json`, and `openapi-generator-maven-plugin` (pinned to 7.12.0 for
+  Spring Boot 3.2) generates the client from it on every build.
+  - **How outcomes map:**
+    - `COMPLETED` → `SOLD`
+    - `FAILED`, or a 400 such as `invalid_source_token` → back to `AVAILABLE`
+    - 409 idempotency conflict, 401, 5xx or a timeout → the ticket stays `PAYING` (502)
+  - **Idempotency:** the `paymentRequestId` is MockPay's idempotency key, so a replay can't charge
+    twice.
+  - **Config:** `payment-service.host`/`port` are replaced by `base-url` (`PAYMENT_SERVICE_URL`),
+    `api-key` (`PAYMENT_SERVICE_API_KEY`) and `currency`.
+  - **Removed:** `payment_service.proto`, `PaymentGrpcConfig` and the unused `PENDING` outcome.
+  - **Docker:** `PAYMENT_SERVICE_ENABLED=true docker compose up -d app` charges through MockPay on
+    the host.
+  - **Verified live:** `tok_visa` sold a ticket for 15000 cents; `tok_decline` and an unknown token
+    returned it to `AVAILABLE`.
+  - See [Payment service integration](design-document.md#payment-service-integration-mockpay-rest-client).
 - **Architecture diagrams** ([architecture-diagrams.md](architecture-diagrams.md)): seven Mermaid
   diagrams showing how the app works: system context, the layers inside the app, the HTTP security
   filter chains, the ticket lifecycle, the reserve-and-purchase sequence, the write paths
@@ -61,4 +78,4 @@ keeps the older ones.
   `RESERVED` with `holdExpiresAt`, and Redis outages return 503. See
   [Reservation holds (Redis)](design-document.md#reservation-holds-redis).
 - `PAYMENT_SERVICE_ENABLED=false` simulates approved payments (the docker-compose default). See
-  [Payment service integration](design-document.md#payment-service-integration-grpc-client).
+  [Payment service integration](design-document.md#payment-service-integration-mockpay-rest-client).

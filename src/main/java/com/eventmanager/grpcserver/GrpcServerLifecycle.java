@@ -13,11 +13,9 @@ import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Component;
 
 /**
- * Starts and stops this application's own gRPC server (distinct from the gRPC *client* this
- * application runs to the payment service — see payment-service-grpc.md) alongside the Spring
- * context, using {@link SmartLifecycle} rather than a Spring Boot starter (the same hand-built
- * approach {@code PaymentGrpcConfig} uses on the client side — no third-party gRPC/Spring-Boot
- * integration dependency, just plain grpc-java).
+ * Starts and stops this application's own gRPC server alongside the Spring context, using {@link
+ * SmartLifecycle} rather than a Spring Boot starter (no third-party gRPC/Spring-Boot integration
+ * dependency, just plain grpc-java).
  *
  * <p>Registers both {@link EventGrpcServiceImpl} and {@link TicketGrpcServiceImpl}, each wrapped
  * with {@link JwtServerInterceptor} via {@link ServerInterceptors#intercept}. Disabled entirely

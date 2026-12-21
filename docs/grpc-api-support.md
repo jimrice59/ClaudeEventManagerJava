@@ -1,9 +1,9 @@
 # gRPC API Support
 
 This document describes this application's support for gRPC as a transport for its own domain
-API — events, tickets, venues, and performers. It does not cover the separate, unrelated gRPC
-**client** this application uses to call an external payment service during ticket purchase; see
-`payment-service-grpc.md` and `docs/payment-service-integration.md` for that. Everything here is
+API — events, tickets, venues, and performers. It does not cover the MockPay REST client this
+application uses to charge for tickets during purchase; see `payment-service.md` and
+`docs/payment-service-integration.md` for that. Everything here is
 about gRPC calls *into* this application, not calls this application makes *out*.
 
 ## Overview and calls

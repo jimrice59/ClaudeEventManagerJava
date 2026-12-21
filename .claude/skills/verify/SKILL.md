@@ -27,12 +27,12 @@ What the default run does per changed file type:
 
 | Changed | Checks |
 |---|---|
-| `src/**/*.java`, `*.proto`, `pom.xml`, `.mvn/` | `spotless:check`; compile with Error Prone (zero warnings allowed); the affected tests plus `ArchitectureTest` (all tests if `pom.xml`, `.mvn/` or a test helper changed, or more than 15 classes are affected) |
+| `src/**/*.java`, `*.proto`, `pom.xml`, `.mvn/`, `api-specs/` | `spotless:check`; compile with Error Prone (zero warnings allowed); the affected tests plus `ArchitectureTest` (all tests if `pom.xml`, `.mvn/`, an OpenAPI spec under `api-specs/` or a test helper changed, or more than 15 classes are affected) |
 | `src/main/resources/application*.yml` | `ApplicationYamlStructureTest` and the context-load test |
 | `client/**` | `mvn verify` in `client/` |
 | `frontend/**` | `npm run lint`, `npm run build` (includes `tsc`) |
 | `docker-compose.yml`, `Dockerfile`, `monitoring/` | `docker compose config -q` |
-| `Dockerfile`, `.dockerignore`, `pom.xml`, `.mvn/` | `docker compose build app` (builds the image only; the running container is untouched) |
+| `Dockerfile`, `.dockerignore`, `pom.xml`, `.mvn/`, `api-specs/` | `docker compose build app` (builds the image only; the running container is untouched) |
 | `loadtest/k6/**` | `k6 inspect` on each script |
 
 Affected tests are `<Class>Test`, `<Class>IntegrationTest`, every test whose source mentions the

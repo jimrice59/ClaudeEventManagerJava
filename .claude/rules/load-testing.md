@@ -38,7 +38,7 @@ before changing a script. This rule covers what matters when editing them.
   they fail with `429`s.
 - **Never run `PURCHASE=true` against a real payment service:** every iteration charges the
   payment token. Docker compose simulates payments by default (`PAYMENT_SERVICE_ENABLED=false`,
-  see payment-service-grpc.md). Purchase mode leaves `PURCHASE`/`CANCEL` transaction rows in
+  see payment-service.md). Purchase mode leaves `PURCHASE`/`CANCEL` transaction rows in
   Postgres and Cassandra. The default reserve/release mode only touches Redis holds, which expire
   on their own.
 - **Interpreting results.** k6, the app and its databases share one machine, so compare runs
