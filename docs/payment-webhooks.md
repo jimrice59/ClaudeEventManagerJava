@@ -86,6 +86,17 @@ curl -s -X POST http://127.0.0.1:8000/v1/webhooks/endpoints \
   - No default in `application.yml`, like `api-key`.
   - Pass it through in `docker-compose.yml`.
   - Never log it.
+- **On Kubernetes,** it goes in the `event-manager-secrets` Secret, which the Deployment already
+  loads with `envFrom`, as `PAYMENT_SERVICE_WEBHOOK_SECRET`. Fill that Secret from a secret store
+  (External Secrets Operator, or `kubectl create secret` from CI), never from git; see
+  `k8s/secrets.example.yml`.
+  - The secret is shown only once, at registration, so the registration script should write it
+    straight into the secret store and not print it.
+  - Each cluster that receives webhooks registers its own endpoint and gets its own secret.
+- **Rotation:** register a new endpoint, or roll the secret, then update the Secret and run
+  `kubectl rollout restart deployment/event-manager`. To avoid rejecting deliveries signed with
+  the old secret during the switch, make the property a list and accept a signature that matches
+  any entry. Remove the old secret once its deliveries have drained.
 
 ### 4.2 The receiving endpoint
 

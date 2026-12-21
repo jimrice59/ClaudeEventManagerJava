@@ -106,7 +106,8 @@ new HTML page from the server on every navigation (which is what the Thymeleaf U
 | `api-specs/mockpay/` | `openapi.json`, the MockPay payment service's OpenAPI spec; the payment client is generated from it at build time |
 | `src/main/resources/` | `application.yml` (+ `-dev`/`-test` profiles), Thymeleaf templates, static assets |
 | `frontend/` | Standalone Vite + React + TypeScript SPA, independent of the Thymeleaf UI |
-| `k8s/deployment.yml` | Kubernetes `Secret`/`ConfigMap`/`Deployment`/`Service` manifests (REST + gRPC Service ports) |
+| `k8s/deployment.yml` | Kubernetes `ConfigMap`/`Deployment`/`Service` manifests (REST + gRPC Service ports) |
+| `k8s/secrets.example.yml` | Template for the `event-manager-secrets` Secret, which is created outside git |
 | `certs/` | `generate-dev-certs.sh` — generates a matching self-signed TLS cert for local HTTPS + gRPC testing |
 | `docker-compose.yml`, `Dockerfile` | Local infrastructure stack and the two-stage container build |
 | `.claude/rules/` | 27 topic files of Claude Code context, most path-scoped so only relevant material loads per task |

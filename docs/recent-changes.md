@@ -9,6 +9,12 @@ keeps the older ones.
 
 ## 2026-12
 
+- **Kubernetes secrets moved out of git.** `k8s/deployment.yml` no longer contains the
+  `event-manager-secrets` Secret. It held `application.yml`'s public dev `JWT_SECRET`, and
+  re-applying it would have overwritten real values. Create the Secret outside git;
+  `k8s/secrets.example.yml` lists its keys, now including `PAYMENT_SERVICE_API_KEY` and, for later,
+  `PAYMENT_SERVICE_WEBHOOK_SECRET`, plus `kubectl` and External Secrets Operator examples. See
+  [Kubernetes](design-document.md#kubernetes).
 - **Spec for MockPay webhooks (not implemented).** Explains why purchases stay synchronous and
   webhooks would only settle stuck `PAYING` tickets and the cancel gap. Specifies the signed
   endpoint, deduplication, the ticket changes, and tests. See

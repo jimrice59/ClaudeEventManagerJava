@@ -1,17 +1,10 @@
 # Replace image with your registry path before applying, e.g. ghcr.io/yourorg/event-manager:1.0.0
-# Replace Secret stringData values with real credentials before applying.
 # Apply with: kubectl apply -f k8s/deployment.yml
-
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: event-manager-secrets
-type: Opaque
-stringData:
-  DB_PASSWORD: postgres
-  REDIS_PASSWORD: ""
-  JWT_SECRET: "3cfa76ef14937c1c0ea519f8fc057a80fcd04a7420f8e8bcd0a7567c272e007b"
+#
+# This file deliberately contains no Secret. Create `event-manager-secrets` first, outside git; see
+# k8s/secrets.example.yml for the keys and the ways to create it. Keeping the Secret out of this
+# file also means re-applying it never overwrites the real values with placeholders. Pods won't
+# start until the Secret exists (CreateContainerConfigError), so a missing secret fails loudly.
 
 ---
 apiVersion: v1
